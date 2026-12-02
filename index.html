@@ -857,6 +857,12 @@ th{font-size:12px;color:var(--muted);background:#fbf8f4}
 .compactCopy summary::after{content:"+";float:right;color:var(--accent2)}
 .compactCopy details[open] summary::after{content:"－"}
 .compactCopy .preview{margin-top:12px}
+.discordBotGuide .discordBotGuideBody{padding-top:10px;margin-top:8px;border-top:1px solid var(--line)}
+.discordBotGuideBody p{margin:0 0 8px}
+.discordBotCommands{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;row-gap:7px;margin:0 0 10px;font-size:13px;line-height:1.5}
+.discordBotCommands dt,.discordBotCommands dd{margin:0}
+.discordBotCommands code{color:var(--accent2);font-family:inherit;font-weight:800}
+@media(max-width:640px){.discordBotCommands{column-gap:8px;font-size:12px}}
 
 @media(max-width:820px){
   body{line-height:1.55}
@@ -1236,6 +1242,30 @@ button.secondary,button.danger{border-radius:9px}
               <summary>期限切れコード</summary>
               <div id="expiredGiftCodeList" class="giftList"></div>
             </details>
+          </div>
+        </details>
+      </div>
+
+      <div class="card s12 compactCopy discordBotGuide">
+        <details>
+          <summary>Discord Botの使い方</summary>
+          <div class="discordBotGuideBody">
+            <p class="small">Botは現在、非公開サーバーでテスト中です。</p>
+            <dl class="discordBotCommands">
+              <dt><code>/今日</code></dt>
+              <dd>今日の採取場所を見る</dd>
+              <dt><code>/ギフコ</code></dt>
+              <dd>今使えるコード・報酬・期限を確認する</dd>
+              <dt><code>/通知オン</code></dt>
+              <dd>採取場所を毎朝6時に受け取る。時刻は日本時間で変更できます。</dd>
+              <dt><code>/通知オフ</code></dt>
+              <dd>採取場所の定時通知を止める</dd>
+              <dt><code>/ギフコ通知オン</code></dt>
+              <dd>新しいギフコが公開されたら受け取る</dd>
+              <dt><code>/ギフコ通知オフ</code></dt>
+              <dd>ギフコの新着通知を止める</dd>
+            </dl>
+            <p class="small">通知は最初はオフです。サーバーの管理権限がある人が、受け取りたいチャンネルでオンにできます。</p>
           </div>
         </details>
       </div>
