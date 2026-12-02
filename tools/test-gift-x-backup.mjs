@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import vm from "node:vm";
 
 import {
   discoverOfficialXGiftPosts,
@@ -12,8 +13,70 @@ import {
   isOfficialXAuthorUrl,
   runGiftXBackup,
   shouldRunXBackup,
+  normalizeOfficialGiftText, fetchOfficialPost,
   extractListingCandidates, reconcileGiftListings, notifyGiftReviews, captureGiftReviewScreenshot
 } from "./gift-x-backup.mjs";
+
+const invitation = JSON.parse(fs.readFileSync(new URL('./gift-invitation-fixture.json', import.meta.url), 'utf8'));
+function parseInvitation(text) {
+  const context = vm.createContext({ Utilities: {
+    formatDate: date => new Date(date.getTime() + 9 * 3600000).toISOString().slice(0,16)
+  }});
+  for (const file of ['gift-code-config.gs', 'gift-code-parser.gs'])
+    vm.runInContext(fs.readFileSync(new URL('../apps-script/' + file, import.meta.url), 'utf8'), context);
+  return context.parseDiscordGiftAnnouncement_(text);
+}
+
+test('official invitation headings reach the existing parser with the gift deadline, not the broadcast time', async () => {
+  const id = '2128051545954832609';
+  const raw = invitation.text;
+  const result = await discoverOfficialXGiftPosts({ handles:['Heartopia_JP'], maxPostsPerHandle:1, fetchImpl: async url => {
+    const target = new URL(url);
+    if (target.pathname === '/Heartopia_JP') return new Response(`<a href="/Heartopia_JP/status/${id}">latest</a>`);
+    if (target.hostname === 'publish.twitter.com') return Response.json({author_url:'https://x.com/Heartopia_JP',
+      html:'<p>'+raw.slice(0,raw.indexOf('新しいトレンド')).replaceAll('\n','<br>')+'…</p>'});
+    if (target.href === invitation.sourceUrl) return new Response(`<link rel="canonical" href="${invitation.sourceUrl}"><article><a href="/Heartopia_JP">author</a><a href="/Heartopia_JP/status/${id}">date</a><div data-testid="tweetText">${raw.replaceAll('\n','<br>')}</div></article>`);
+    throw Error('Unexpected request');
+  }});
+  assert.equal(result.posts.length, 1);
+  const parsed = parseInvitation(result.posts[0].text);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.code, 'BESTWISH26');
+  assert.equal(parsed.reward, '月の水晶×100');
+  assert.equal(parsed.expiresAt, '2027-01-04T06:59');
+  assert.ok(result.posts[0].text.includes('2026年12月5日（土）20:30'));
+  assert.equal(result.incompletePosts.length, 0);
+  assert.equal(normalizeOfficialGiftText(result.posts[0].text), result.posts[0].text);
+});
+
+test('invitation adaptation requires explicit code, every reward and a separate gift expiry', () => {
+  for (const raw of [
+    invitation.text.replace('BESTWISH26', 'BESTWISH26 or OTHER26'),
+    invitation.text.replace('💎 月の水晶 ×100', '💎 月の水晶 ×100\nほかにも報酬があります'),
+    invitation.text.replace('💎 月の水晶 ×100', '💎 月の水晶 ×?'),
+    invitation.text.replace('⏰ 【ギフトコード有効期限】', '⏰ 【配信日時】'),
+    invitation.text.replace('2027年1月4日 06:59（UTC+9）まで', '未定'),
+    invitation.text.replace('🎁 【招待状のプレゼント（ギフトコード）】', 'ギフトコードの配布をお楽しみに')
+  ]) assert.equal(normalizeOfficialGiftText(raw), raw);
+  const invalidDate = parseInvitation(normalizeOfficialGiftText(invitation.text.replace('1月4日','2月30日')));
+  assert.equal(invalidDate.expiresAt, '');
+  const conflict = parseInvitation(normalizeOfficialGiftText(invitation.text + '\nGift Code: OTHER26'));
+  assert.equal(conflict.ok, false);
+  const ordinary = 'Gift Code: ordinary26\nRewards: Moon Crystal ×10\nRedemption Deadline: 2027/01/04 06:59';
+  assert.equal(normalizeOfficialGiftText(ordinary), ordinary);
+});
+
+test('an invitation still requires verified official authorship and a complete body', async () => {
+  for (const [author, text] of [
+    ['https://x.com/fakeheartopia', invitation.text],
+    ['https://x.com/Heartopia_JP', invitation.text.slice(0,invitation.text.indexOf('⏰')) + '…']
+  ]) {
+    const post = await fetchOfficialPost(async url => new URL(url).hostname === 'publish.twitter.com'
+      ? Response.json({author_url:author,html:'<p>'+text.replaceAll('\n','<br>')+'</p>'})
+      : new Response('Log in'), 'Heartopia_JP', '2128051545954832609', true);
+    assert.equal(post, null);
+  }
+});
 
 const fullPostId = '2199234567890123456';
 const fullPostPrefix = 'Gift Code: season123\nRewards:\n願い星 ×3\nRedemption Deadline:';

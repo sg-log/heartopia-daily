@@ -79,6 +79,22 @@ function looksLikeGiftText(text) {
   return /Gift\s*Code\s*:|ギフト\s*コード\s*[:：]/i.test(String(text || ""));
 }
 
+// Some official invitations put the code and rewards under a bracketed heading.
+// Adapt only a complete, explicit block after verifying the original post body.
+// Preserve all surrounding text so the existing parser still detects conflicts.
+export function normalizeOfficialGiftText(text) {
+  const source = String(text || "");
+  const block = /^[^\S\n]*(?:🎁\s*)?【\s*(?:招待状のプレゼント\s*[（(]\s*ギフト\s*コード\s*[）)]|ギフト\s*コード)\s*】[^\S\n]*\r?\n\s*([A-Za-z0-9][A-Za-z0-9_-]{5,99})[^\S\n]*\r?\n([\s\S]*?)^[^\S\n]*(?:⏰\s*)?【\s*ギフト\s*コード\s*有効期限\s*】[^\S\n]*\r?\n([^\n]+)/gm;
+  return source.replace(block, (original, code, rewards, deadline) => {
+    const lines = rewards.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!lines.length || lines.length > 25 || lines.some(line => !/^.+?\s*[×xX*]\s*\d+\s*$/.test(line))) return original;
+    // Keep malformed deadlines out of automatic registration; the existing
+    // parser additionally validates the calendar date, time and UTC offset.
+    if (!/^\s*20\d{2}年\s*\d{1,2}月\s*\d{1,2}日\s+\d{1,2}:\d{2}\s*[（(]UTC\+9[）)](?:\s*まで)?\s*$/.test(deadline)) return original;
+    return 'Gift Code: ' + code + '\nRewards:\n' + lines.join('\n') + '\nRedemption Deadline: ' + deadline.trim();
+  });
+}
+
 async function fetchText(fetchImpl, url) {
   const response = await fetchImpl(url, {
     redirect: "follow",
@@ -240,6 +256,7 @@ export async function fetchOfficialPost(fetchImpl, handle, statusId, includeInco
         diagnostics?.push({ source: 'official-full-text', handle, statusId, ok: false, error: String(error?.message || error).slice(0, 240) });
       }
     }
+    if (!incomplete) text = normalizeOfficialGiftText(text);
     diagnostics?.push({ source: 'official-post', handle, statusId, ok: true, gift: Boolean(text && looksLikeGiftText(text)), incomplete });
     if (!text || !looksLikeGiftText(text) || (incomplete && !includeIncomplete)) return null;
     return { statusId, sourceUrl, text, handle, incomplete };
@@ -316,7 +333,7 @@ export async function reconcileGiftListings({ fetchImpl = globalThis.fetch, know
 }
 
 function giftCodeInPost(text) {
-  return String(text || '').normalize('NFKC').match(/(?:Gift\s*Code|ギフト\s*コード)\s*:\s*`?([A-Za-z0-9_-]{6,100})/i)?.[1] || '';
+  return normalizeOfficialGiftText(text).normalize('NFKC').match(/(?:Gift\s*Code|ギフト\s*コード)\s*:\s*`?([A-Za-z0-9_-]{6,100})/i)?.[1] || '';
 }
 
 export async function notifyGiftReviews({ fetchImpl, webhookUrl, reviews, acknowledge }) {
