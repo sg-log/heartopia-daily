@@ -251,7 +251,7 @@ function giftSortTime(item){
 }
 function giftExpiryText(value){
   const d = giftDate(value);
-  if(!String(value || "").trim()) return "期限未確認";
+  if(!String(value || "").trim()) return "未確認";
   if(!d) return String(value);
   return `${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}まで`;
 }
