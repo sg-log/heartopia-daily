@@ -859,6 +859,9 @@ th{font-size:12px;color:var(--muted);background:#fbf8f4}
 .compactCopy .preview{margin-top:12px}
 .discordBotGuide .discordBotGuideBody{padding-top:10px;margin-top:8px;border-top:1px solid var(--line)}
 .discordBotGuideBody p{margin:0 0 8px}
+.discordBotInstall{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:5px 12px;border:1px solid #d7e2dc;border-radius:9px;background:var(--soft);color:var(--accent2);font-size:13px;font-weight:800;text-decoration:none}
+.discordBotInstall:hover{text-decoration:underline}
+.discordBotInstall:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 .discordBotCommands{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:12px;row-gap:7px;margin:0 0 10px;font-size:13px;line-height:1.5}
 .discordBotCommands dt,.discordBotCommands dd{margin:0}
 .discordBotCommands code{color:var(--accent2);font-family:inherit;font-weight:800}
@@ -1248,9 +1251,10 @@ button.secondary,button.danger{border-radius:9px}
 
       <div class="card s12 compactCopy discordBotGuide">
         <details>
-          <summary>Discord Botの使い方</summary>
+          <summary>DiscordにBotを追加</summary>
           <div class="discordBotGuideBody">
-            <p class="small">Botは現在、非公開サーバーでテスト中です。</p>
+            <p><a class="discordBotInstall" href="https://discord.com/oauth2/authorize?client_id=1576253887487287467" target="_blank" rel="noopener noreferrer">サーバーに追加 <span aria-hidden="true">↗</span></a></p>
+            <p class="small">追加するには、Discordでサーバーの管理権限が必要です。</p>
             <dl class="discordBotCommands">
               <dt><code>/今日</code></dt>
               <dd>今日の採取場所を見る</dd>
