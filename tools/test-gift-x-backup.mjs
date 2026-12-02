@@ -18,6 +18,21 @@ import {
 } from "./gift-x-backup.mjs";
 
 const invitation = JSON.parse(fs.readFileSync(new URL('./gift-invitation-fixture.json', import.meta.url), 'utf8'));
+test('author-only real-time discovery finds an invitation missed by keyword search when the profile is blocked', async () => {
+  const id = '2128051545954832609';
+  const result = await discoverOfficialXGiftPosts({handles:['Heartopia_JP'], maxPostsPerHandle:1, fetchImpl: async url => {
+    const target = new URL(url);
+    if (target.pathname === '/realtime/search' && target.searchParams.get('p') === 'id:Heartopia_JP')
+      return new Response(`<a href="https://x.com/Heartopia_JP/status/${id}">invitation</a><a href="https://x.com/fakeheartopia/status/2228051545954832609">fake</a>`);
+    if (target.hostname === 'publish.twitter.com') return Response.json({author_url:'https://x.com/Heartopia_JP',html:'<p>'+invitation.text.replaceAll('\n','<br>')+'</p>'});
+    return new Response('',{status:403});
+  }});
+  assert.equal(result.posts.length,1);
+  assert.equal(result.posts[0].statusId,id);
+  assert.equal(parseInvitation(result.posts[0].text).code,'BESTWISH26');
+  assert.equal(result.diagnostics.find(row=>row.source==='yahoo-realtime-author').ok,true);
+  assert.equal(result.coverage.state,'degraded');
+});
 function parseInvitation(text) {
   const context = vm.createContext({ Utilities: {
     formatDate: date => new Date(date.getTime() + 9 * 3600000).toISOString().slice(0,16)
@@ -203,7 +218,7 @@ test('blocked Japanese profile discovers a fresh official gift through documente
   assert.equal(result.diagnostics.find(item=>item.source==='yahoo-realtime').ok,true);
   assert.equal(result.coverage.handles[0].timelineAvailable,false);
   assert.equal(result.coverage.state,'degraded');
-  assert.equal(requests.length,6);
+  assert.equal(requests.length,7);
   for (const source of ['syndication', 'bing', 'yahoo-web'])
     assert.ok(result.diagnostics.some(item => item.source === source));
 });
