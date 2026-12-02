@@ -11,6 +11,7 @@ on:
       - "tools/gift-discord-poll.mjs"
       - "tools/gift-x-backup.mjs"
       - "tools/test-gift-x-backup.mjs"
+      - "tools/gift-invitation-fixture.json"
       - "tools/test-gift-claim-backup.mjs"
       - "tools/gift-discord-url-recovery.mjs"
       - "tools/test-gift-discord-url-recovery.mjs"
