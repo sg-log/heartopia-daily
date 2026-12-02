@@ -129,17 +129,18 @@ async function discoverFromProfile(fetchImpl, handle) {
   }
 }
 
-async function discoverFromRealtime(fetchImpl, handle) {
+async function discoverFromRealtime(fetchImpl, handle, authorOnly = false) {
   // Yahoo documents id: as the author filter; its real-time index covers Japanese posts.
   const url = new URL('https://search.yahoo.co.jp/realtime/search');
-  url.searchParams.set('p', 'id:' + handle + ' ギフトコード');
+  url.searchParams.set('p', 'id:' + handle + (authorOnly ? '' : ' ギフトコード'));
   url.searchParams.set('ei', 'UTF-8');
+  const source = authorOnly ? 'yahoo-realtime-author' : 'yahoo-realtime';
   try {
     const { response, text } = await fetchText(fetchImpl, url);
     const ids = response.ok ? extractStatusIdsFromHtml(text, handle) : [];
-    return { source: 'yahoo-realtime', handle, ok: response.ok && ids.length > 0, status: response.status, ids };
+    return { source, handle, ok: response.ok && ids.length > 0, status: response.status, ids };
   } catch (error) {
-    return { source: 'yahoo-realtime', handle, ok: false, status: 0, ids: [], error: String(error?.message || error).slice(0, 240) };
+    return { source, handle, ok: false, status: 0, ids: [], error: String(error?.message || error).slice(0, 240) };
   }
 }
 
@@ -373,7 +374,7 @@ export async function discoverOfficialXGiftPosts(options = {}) {
       // Search indexes can return older gifts while a newer announcement is
       // missing. Merge independent fallbacks instead of stopping at the first hit.
       const fallbacks = await Promise.all([
-        ...(/^Heartopia_JP$/i.test(handle) ? [discoverFromRealtime(fetchImpl, handle)] : []),
+        ...(/^Heartopia_JP$/i.test(handle) ? [discoverFromRealtime(fetchImpl, handle), discoverFromRealtime(fetchImpl, handle, true)] : []),
         discoverFromSyndication(fetchImpl, handle),
         discoverFromSearch(fetchImpl, handle),
         discoverFromSearch(fetchImpl, handle, 'yahoo-web')
