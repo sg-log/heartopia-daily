@@ -3106,6 +3106,12 @@ const PUZZLE_SCHEMA_VERSION = 1;
 const PUZZLE_MAX_CHARACTERS = 5;
 const PUZZLE_HISTORY_LIMIT = 100;
 const PUZZLE_HISTORY_VISIBLE = 10;
+// Refresh only thumbnails that changed in the December 2026 image update.
+const revisedPuzzleImageIds = new Set([
+  "puzzle-047", "puzzle-049", "puzzle-050", "puzzle-059", "puzzle-060", "puzzle-061",
+  "puzzle-062", "puzzle-063", "puzzle-064", "puzzle-065", "puzzle-066", "puzzle-067",
+  "puzzle-077", "puzzle-079", "puzzle-081", "puzzle-084", "puzzle-085",
+]);
 const PUZZLES = normalizePuzzleMaster(window.HEARTOPIA_PUZZLES || []);
 let puzzleState = loadPuzzleState();
 
@@ -6605,10 +6611,11 @@ function renderPuzzleList(){
   const items = filteredPuzzles();
   E.puzzleList.innerHTML = items.map(item => {
     const isOwned = owned.has(item.id);
+    const imageSrc = revisedPuzzleImageIds.has(item.id) ? `${item.image}?v=20261203-2` : item.image;
     return `
       <button type="button" class="puzzleCard${isOwned ? " owned" : ""}" data-puzzle-id="${esc(item.id)}" aria-pressed="${isOwned ? "true" : "false"}">
         <span class="puzzleImageWrap">
-          <img src="${esc(item.image)}" alt="${esc(item.name)}" loading="lazy">
+          <img src="${esc(imageSrc)}" alt="${esc(item.name)}" loading="lazy">
           ${isOwned ? '<span class="puzzleCheck" aria-hidden="true">✓</span>' : ""}
         </span>
         <span class="puzzleName">${esc(item.name)}</span>
