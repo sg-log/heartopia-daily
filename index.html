@@ -1344,7 +1344,7 @@ button.secondary,button.danger{border-radius:9px}
             <p class="small">キャラクターごとに、持ってるパズルを登録できます。</p>
           </div>
           <div class="puzzleProgress">
-            <strong id="puzzleOwnedCount">0 / 110</strong>
+            <strong id="puzzleOwnedCount">0 / 134</strong>
             <span id="puzzleResultCount" class="small"></span>
           </div>
         </div>
@@ -1863,7 +1863,7 @@ button.secondary,button.danger{border-radius:9px}
 
 <div id="toast" class="toast"></div>
 
-<script src="assets/puzzles/puzzles-data.js"></script>
+<script src="assets/puzzles/puzzles-data.js?v=20261203"></script>
 <script src="assets/weather-screenshot-core.js"></script>
 <script src="assets/weekly-ai-import.js?v=20261020"></script>
 <script>
@@ -6625,7 +6625,7 @@ function renderPuzzleProgress(){
   const ownedCount = puzzleOwnedSet(active).size;
   const items = filteredPuzzles();
   const searching = Boolean((E.puzzleSearchInput?.value || "").trim());
-  E.puzzleOwnedCount.textContent = `${ownedCount} / ${PUZZLES.length || 110}`;
+  E.puzzleOwnedCount.textContent = `${ownedCount} / ${PUZZLES.length}`;
   E.puzzleResultCount.textContent = searching ? `検索結果 ${items.length}件` : "";
   E.puzzleFilterStatus.textContent = E.puzzleMissingOnlyInput?.checked ? "未所持のみ表示中" : "";
 }

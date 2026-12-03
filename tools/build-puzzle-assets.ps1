@@ -33,8 +33,8 @@ if (-not (Test-Path -LiteralPath $jsonPath)) {
 }
 
 $puzzles = Get-Content -LiteralPath $jsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($puzzles.Count -ne 110) {
-  throw "puzzles.json must contain 110 items, got $($puzzles.Count)."
+if ($puzzles.Count -eq 0) {
+  throw "puzzles.json must contain at least one item."
 }
 
 $seenIds = @{}
@@ -44,13 +44,12 @@ $errors = New-Object System.Collections.Generic.List[string]
 for ($i = 0; $i -lt $puzzles.Count; $i++) {
   $puzzle = $puzzles[$i]
   $expectedOrder = $i + 1
-  $expectedId = "puzzle-{0:D3}" -f $expectedOrder
   $expectedImage = Get-ExpectedImagePath $puzzle
 
   if ([string]::IsNullOrWhiteSpace($puzzle.id)) {
     [void]$errors.Add("Item $expectedOrder has an empty id.")
-  } elseif ($puzzle.id -ne $expectedId) {
-    [void]$errors.Add("Item $expectedOrder id must be $expectedId, got $($puzzle.id).")
+  } elseif ($puzzle.id -cnotmatch '^puzzle-[0-9]{3}$') {
+    [void]$errors.Add("Invalid permanent puzzle ID: $($puzzle.id).")
   }
 
   if ([string]::IsNullOrWhiteSpace($puzzle.name)) {
@@ -84,8 +83,8 @@ for ($i = 0; $i -lt $puzzles.Count; $i++) {
 }
 
 $imageFiles = @(Get-ChildItem -LiteralPath $imageDir -Filter "puzzle-*.webp" -File -ErrorAction Stop)
-if ($imageFiles.Count -ne 110) {
-  [void]$errors.Add("assets/puzzles/images must contain 110 puzzle WebP files, got $($imageFiles.Count).")
+if ($imageFiles.Count -ne $puzzles.Count) {
+  [void]$errors.Add("assets/puzzles/images must contain $($puzzles.Count) puzzle WebP files, got $($imageFiles.Count).")
 }
 
 $expectedNames = @{}
