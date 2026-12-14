@@ -2,6 +2,8 @@
 const WEATHER_FIVE_CONFIG_KEY = 'WEATHER_FIVE_CONFIG';
 const WEATHER_FIVE_CACHE_KEY = 'WEATHER_FIVE_CACHE';
 
+const WEATHER_FIVE_LABELS={clear:'晴れ',rain:'雨',rainbow:'虹',cloud:'幸運雲',meteor:'流星',snow:'雪',aurora:'オーロラ',heat:'猛暑',petal:'花びら'};
+
 function fiveGameDate_(now) {
   const t=calendarJst_(now);
   return t.hour<6 ? calendarAddDays_(t.date,-1) : t.date;
@@ -79,6 +81,8 @@ function fiveCompare_(snapshot,now) {
       if(!expected)return;
       compared++;
       const actual=point.category==='cloud'?'clear':point.category;
+      // Accept either winter precipitation symbol without changing Tidebell's display.
+      if((actual==='rain'&&expected==='snow')||(actual==='snow'&&expected==='rain'))return;
       if(actual!==expected)differences.push({date:point.date,hour:point.hour,primary:point.category,comparison:expected});
     });
   }
@@ -94,7 +98,11 @@ function fiveRefresh_() {
   const snapshot=fiveParse_(r.getContentText(),fiveGameDate_(now),config.calendarYear,now.toISOString());
   const comparison=fiveCompare_(snapshot,now);
   calendarWrite_('WEATHER_FIVE_COMPARISON',comparison);
-  if(comparison.status==='mismatch')throw Error('Five-slot forecast differs from the comparison source');
+  if(comparison.status==='mismatch'){
+    const error=Error('Five-slot forecast differs from the comparison source');
+    error.fiveDifferences=comparison.differences;
+    throw error;
+  }
   weatherHistoryAppend_(snapshot.days.map(function(day){return {kind:'five-slot-forecast',targetDate:day.date,payload:{version:1,timeZone:'Asia/Tokyo',recordType:'forecast',resolutionHours:6,calendarYear:snapshot.calendarYear,slots:day.slots,sourceUrl:config.sourceUrl,verification:'source-comparison-only'}};}));
   // Complete dated snapshots are committed atomically; errors never clear a good cache.
   calendarWrite_(WEATHER_FIVE_CACHE_KEY,snapshot);
@@ -104,7 +112,7 @@ function fiveRefresh_() {
 function fivePublic_(rolling) {
   const config=fiveConfigured_();if(!config)return null;
   const s=calendarRead_(WEATHER_FIVE_CACHE_KEY);if(!s||s.version!==1||!Array.isArray(s.days))return null;
-  const labels={clear:'晴れ',rain:'雨',rainbow:'虹',cloud:'幸運雲',meteor:'流星',snow:'雪',aurora:'オーロラ',heat:'猛暑',petal:'花びら'};
+  const labels=WEATHER_FIVE_LABELS;
   const now=new Date();
   if(rolling){
     if(s.calendarYear!==config.calendarYear||!Number.isFinite(Date.parse(s.checkedAt)))return null;
@@ -143,6 +151,32 @@ function fiveAdmin_(body) {
   });
 }
 
+function fiveNotifyFailure_(props,t,differences) {
+  const webhook=props.getProperty('WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL');
+  if(!webhook)return;
+  const key='WEATHER_FIVE_FAILURE_NOTIFIED';
+  let incident='1',message;
+  if(differences&&differences.length){
+    // Only the current attempt can supply a mismatch. A previous result may be stale.
+    incident=JSON.stringify(differences);
+    const lines=differences.map(function(d){
+      return d.date+' '+String(d.hour).padStart(2,'0')+':00　Tidebell「'+WEATHER_FIVE_LABELS[d.primary]+'」／TH.GL「'+WEATHER_FIVE_LABELS[d.comparison]+'」';
+    });
+    message='⚠️ 天気予報が一致しません（日本時間）\n'+lines.join('\n')+'\n保存済み予報は維持しています。';
+  }else{
+    const s=calendarRead_(WEATHER_FIVE_CACHE_KEY),last=s&&s.days&&s.days[s.days.length-1];
+    if(last&&last.date>calendarAddDays_(t.date,1))return;
+    message='⚠️ 5枠の天気予報を更新できませんでした。保存済み予報の残りを確認してください。';
+  }
+  if(props.getProperty(key)===incident)return;
+  try{
+    const content=message+'\nhttps://sg-log.github.io/heartopia-daily/?admin=1#weatherCalendarReview';
+    const r=UrlFetchApp.fetch(webhook,{method:'post',contentType:'application/json',muteHttpExceptions:true,
+      payload:JSON.stringify({content:content,allowed_mentions:{parse:[]}})});
+    if(r.getResponseCode()>=200&&r.getResponseCode()<300)props.setProperty(key,incident);
+  }catch(_){}
+}
+
 function runFiveWeatherScheduler() {
   if(!fiveConfigured_())return;
   const now=new Date(),t=calendarJst_(now);
@@ -155,13 +189,9 @@ function runFiveWeatherScheduler() {
     try{
       const r=fiveRefresh_();if(!r.ok)return;
       props.setProperty('WEATHER_FIVE_COMPLETED',marker);props.deleteProperty('WEATHER_FIVE_LAST_ERROR');props.deleteProperty('WEATHER_FIVE_FAILURE_NOTIFIED');
-    }catch(_){
+    }catch(error){
       calendarWrite_('WEATHER_FIVE_LAST_ERROR',{at:now.toISOString(),status:'refresh-failed'});
-      const s=calendarRead_(WEATHER_FIVE_CACHE_KEY),last=s&&s.days&&s.days[s.days.length-1],comparison=calendarRead_('WEATHER_FIVE_COMPARISON');
-      if((!last||last.date<=calendarAddDays_(t.date,1)||comparison&&comparison.status==='mismatch')&&props.getProperty('WEATHER_FIVE_FAILURE_NOTIFIED')!=='1'){
-        const webhook=props.getProperty('WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL');
-        if(webhook){try{const r=UrlFetchApp.fetch(webhook,{method:'post',contentType:'application/json',muteHttpExceptions:true,payload:JSON.stringify({content:'⚠️ 5枠の天気予報の更新・照合を確認してください。保存済み予報は維持しています。\nhttps://sg-log.github.io/heartopia-daily/?admin=1#weatherCalendarReview',allowed_mentions:{parse:[]}})});if(r.getResponseCode()>=200&&r.getResponseCode()<300)props.setProperty('WEATHER_FIVE_FAILURE_NOTIFIED','1');}catch(_){}}
-      }
+      fiveNotifyFailure_(props,t,error&&error.fiveDifferences);
     }
   }finally{lock.releaseLock();}
 }

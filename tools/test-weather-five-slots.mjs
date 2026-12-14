@@ -136,3 +136,73 @@ test('existing heartbeat refreshes the comparison source first and runs the five
   calls.length=0;c.runCalendarWeatherScheduler=()=>{calls.push('failed comparison');throw Error('source unavailable');};
   assert.throws(()=>c.runWeatherScheduler(),/unavailable/);assert.deepEqual(calls,['failed comparison','five']);
 });
+
+function weatherCheck(evening,midnight,morning){
+  const s=setup();s.enable();
+  s.props.set('WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL','https://private.invalid');
+  s.props.set('DISCORD_WEBHOOK_URL','https://friend.invalid');
+  s.calendar=(ev,night,am)=>s.props.set('WEATHER_CALENDAR_APPROVED',JSON.stringify({
+    checkedAt:'2026-10-22T09:00:00Z',types:{1:{category:'clear'},2:{category:ev},3:{category:night},4:{category:am}},
+    days:[{date:'2026-10-22',hours:Array(18).fill(1).concat(Array(6).fill(2))},
+          {date:'2026-10-23',hours:Array(6).fill(3).concat(Array(6).fill(4),Array(12).fill(1))}]
+  }));
+  s.calendar(evening,midnight,morning);
+  s.run=time=>{s.now('2026-10-22T'+time+':00Z');s.c.runFiveWeatherScheduler();};
+  s.posts=()=>s.requests.filter(r=>r.options.method==='post').map(r=>{
+    assert.equal(r.url,'https://private.invalid');return JSON.parse(r.options.payload);
+  });
+  return s;
+}
+
+test('Tidebell rain against snow and snow against rain update the cache without alerts',()=>{
+  for(const [primary,other] of [['rain','snow'],['snow','rain']]){
+    const s=weatherCheck('meteor','clear',other);
+    if(primary==='snow'){
+      const p=fixture();p.wd[211]=p.wnt[211]='Light Snow';
+      p.cal.find(r=>r[0]===10&&r[1]===23)[3].fill(211,6,12);s.response(p);
+    }
+    s.run('10:02');
+    const comparison=JSON.parse(s.props.get('WEATHER_FIVE_COMPARISON'));
+    assert.equal(comparison.compared,5);assert.equal(comparison.status,'matched');
+    assert.equal(s.c.fivePublic_().slots[4].category,primary);
+    assert.equal(s.history[1].payload.slots[1],primary);
+    assert.deepEqual(s.posts(),[]);
+  }
+});
+
+test('private alert lists only real differences across midnight, with both labels and no duplicate on retry',()=>{
+  const s=weatherCheck('clear','rainbow','snow');
+  s.now('2026-10-22T07:00:00Z');s.props.delete('WEATHER_CALENDAR_APPROVED');s.c.fiveRefresh_();
+  const last=s.props.get('WEATHER_FIVE_CACHE');
+  s.calendar('clear','rainbow','snow');s.run('10:02');s.run('10:12');
+  assert.equal(s.props.get('WEATHER_FIVE_CACHE'),last);
+  assert.equal(s.posts().length,1);
+  const [post]=s.posts();
+  assert.deepEqual(post.allowed_mentions,{parse:[]});
+  assert.match(post.content,/日本時間/);
+  assert.match(post.content,/2026-10-22 18:00.*Tidebell「流星」.*TH.GL「晴れ」/);
+  assert.match(post.content,/2026-10-23 00:00.*Tidebell「晴れ」.*TH.GL「虹」/);
+  assert.doesNotMatch(post.content,/06:00|雪|undefined/);
+});
+
+test('a changed discrepancy gets its own alert and recovery clears the marker',()=>{
+  const s=weatherCheck('clear','clear','snow');s.run('10:02');
+  s.calendar('rainbow','clear','snow');s.run('10:12');
+  assert.equal(s.posts().length,2);assert.match(s.posts()[1].content,/TH.GL「虹」/);
+  s.now('2026-10-22T23:01:00Z');s.props.delete('WEATHER_CALENDAR_APPROVED');s.c.runFiveWeatherScheduler();
+  assert.equal(s.props.has('WEATHER_FIVE_FAILURE_NOTIFIED'),false);
+});
+
+test('failed delivery retries and a later parse error never repeats stale forecast values',()=>{
+  const s=weatherCheck('clear','clear','rain');
+  const fetch=s.c.UrlFetchApp.fetch;let fail=true;
+  s.c.UrlFetchApp.fetch=(url,opts)=>{
+    const response=fetch(url,opts);
+    if(opts.method==='post'&&fail){fail=false;return {getResponseCode:()=>429};}
+    return response;
+  };
+  s.run('10:02');assert.equal(s.props.has('WEATHER_FIVE_FAILURE_NOTIFIED'),false);
+  s.run('10:12');assert.equal(s.posts().length,2);assert.equal(s.posts()[0].content,s.posts()[1].content);
+  s.response('no data');s.now('2026-10-22T23:01:00Z');s.c.runFiveWeatherScheduler();
+  assert.equal(s.posts().length,3);assert.doesNotMatch(s.posts()[2].content,/Tidebell|TH.GL/);
+});
