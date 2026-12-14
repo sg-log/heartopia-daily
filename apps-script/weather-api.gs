@@ -663,37 +663,140 @@ function saveGiftCode_(body) {
   return json_(response);
 }
 
+// One private receipt per code, shared by automatic, manual and approved gifts.
 function notifyDiscordGiftCode_(item) {
-  const webhookUrl = PropertiesService.getScriptProperties().getProperty(DISCORD_WEBHOOK_URL_PROPERTY);
-  if (!webhookUrl) return { notified: false };
-
+  if (!item || !item.code || item.status !== "active") return { notified: false };
   try {
-    const lines = [
-      "🎁 新しいギフトコードを追加しました！",
-      "",
-      "コード：" + inlineDiscordCode_(item.code),
-      "",
-      HEARTOPIA_DAILY_URL + "codes.html"
-    ];
-
-    const response = UrlFetchApp.fetch(webhookUrl, {
-      method: "post",
-      contentType: "application/json",
-      muteHttpExceptions: true,
-      payload: JSON.stringify({
-        content: lines.join("\n"),
-        flags: 4, // SUPPRESS_EMBEDS: keep the notification compact.
-        allowed_mentions: { parse: [] }
-      })
+    const receipt = withScriptLock_(function() {
+      const props = PropertiesService.getScriptProperties();
+      const key = "GIFT_DELIVERY_V1_" + item.code;
+      const existing = props.getProperty(key);
+      if (existing) return JSON.parse(existing);
+      const row = {code:item.code, state:"pending", attempts:[], due:0};
+      props.setProperty(key, JSON.stringify(row));
+      return row;
     });
-    const code = response.getResponseCode();
-    if (code < 200 || code >= 300) {
-      return { notified: false, warning: "Discord通知に失敗しました" };
-    }
-    return { notified: true };
-  } catch (error) {
-    return { notified: false, warning: "Discord通知に失敗しました" };
+    const result = receipt.state === "pending" ? processGiftDelivery_(item.code) : receipt;
+    if (result.state === "sent") return { notified:true };
+    return { notified:false, warning: result.state === "retry" ? "Discord通知を再試行します" : "Discord通知の送信を確認できませんでした" };
+  } catch (_) {
+    return { notified:false, warning:"Discord通知の記録または送信を確認できませんでした" };
   }
+}
+
+function postGiftWebhook_(url, content) {
+  if (!url) return {state:"failed",reason:"unconfigured"};
+  const endpoint = /[?&]wait=/i.test(url) ? url.replace(/([?&])wait=[^&]*/i,"$1wait=true")
+    : url + (url.indexOf("?") < 0 ? "?" : "&") + "wait=true";
+  try {
+    const response = UrlFetchApp.fetch(endpoint, {
+      method:"post", contentType:"application/json", muteHttpExceptions:true, followRedirects:false,
+      payload:JSON.stringify({content:content,flags:4,allowed_mentions:{parse:[]}})
+    });
+    const status = response.getResponseCode();
+    let data = {};
+    try { data = JSON.parse(response.getContentText() || "{}") || {}; } catch (_) {}
+    if (status >= 200 && status < 300) {
+      if (/^\d{15,25}$/.test(String(data.id || ""))) return {state:"sent",id:String(data.id),http:status};
+      return {state:"unknown",reason:"missing-receipt",http:status};
+    }
+    const delay = status === 429 ? Number(data.retry_after) : 0;
+    return {state:"failed",http:status,delay:Number.isFinite(delay) && delay > 0 ? Math.ceil(delay * 1000) : 0};
+  } catch (_) {
+    // Discord may have accepted the request before a network timeout.
+    return {state:"unknown",reason:"no-response"};
+  }
+}
+
+function giftDeliveryContent_(row) {
+  const lines = [
+    "🎁 新しいギフトコードを追加しました！",
+    "",
+    "コード：" + inlineDiscordCode_(row.code),
+    "",
+    HEARTOPIA_DAILY_URL + "codes.html"
+  ];
+  return lines.join("\n");
+}
+
+// Claim before network I/O. Another worker can never post an in-flight job.
+function processGiftDelivery_(code) {
+  const props = PropertiesService.getScriptProperties(), key = "GIFT_DELIVERY_V1_" + code;
+  const job = withScriptLock_(function() {
+    const row = JSON.parse(props.getProperty(key) || "null");
+    if (!row || row.code !== code) return null;
+    if (row.due > Date.now()) return {row:row};
+    if (row.state === "alerting") {
+      row.state = "alert-failed"; row.due = 0;
+      props.setProperty(key, JSON.stringify(row));
+      Logger.log("Gift alert interrupted; check private notification receipt");
+      return {row:row};
+    }
+    if (row.state === "sending") {
+      // A crashed sender left no acknowledgement. Never replay blindly.
+      row.state = "alert";
+      row.attempts.push({at:Date.now(),state:"unknown",reason:"interrupted"});
+    }
+    const alert = row.state === "alert";
+    if (!alert && row.state !== "pending" && row.state !== "retry") return {row:row};
+    if (!alert) {
+      const item = listGiftCodes_(false).find(function(g){return String(g.code) === code;});
+      if (!item || item.status !== "active" || giftStatusFromExpiry_(item.expiresAt) !== "active") {
+        row.state = "cancelled"; row.due = 0;
+        props.setProperty(key, JSON.stringify(row));
+        return {row:row};
+      }
+    }
+    row.state = alert ? "alerting" : "sending";
+    row.due = Date.now() + 10 * 60 * 1000;
+    props.setProperty(key, JSON.stringify(row));
+    return {row:row,send:true,alert:alert};
+  });
+  if (!job) return {state:"missing"};
+  if (!job.send) return job.row;
+  const row = job.row, prior = row.attempts[row.attempts.length - 1];
+  const destination = props.getProperty(DISCORD_WEBHOOK_URL_PROPERTY);
+  const personal = props.getProperty("WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL");
+  const url = job.alert ? (personal && personal.split("?")[0] !== String(destination || "").split("?")[0] ? personal : "") : destination;
+  const content = job.alert
+    ? "⚠️ ギフトコード " + inlineDiscordCode_(row.code) + " のDiscord通知" +
+      (prior.state === "unknown" ? "は送信結果が不明です。重複防止のため再送を保留しました。" : "が3回失敗しました。") +
+      (prior.http ? "（HTTP " + prior.http + "）" : "") + "\nお知らせチャンネルを確認してください。"
+    : giftDeliveryContent_(row);
+  const result = postGiftWebhook_(url, content);
+  const now = Date.now();
+  result.at = now;
+  row.due = 0;
+  if (job.alert) {
+    row.alerts = row.alerts || [];
+    row.alerts.push(result);
+    row.state = result.state === "sent" ? "alerted" : result.state === "failed" && row.alerts.length < 3 ? "alert" : "alert-failed";
+  } else {
+    row.attempts.push(result);
+    row.state = result.state === "sent" ? "sent" : result.state === "failed" && row.attempts.length < 3 ? "retry" : "alert";
+  }
+  if (row.state === "retry" || job.alert && row.state === "alert") {
+    row.due = now + Math.max(4 * 60 * 1000, result.delay || 0);
+  }
+  props.setProperty(key, JSON.stringify(row));
+  Logger.log("Gift notification " + row.state + " attempt=" + row.attempts.length + " result=" + (result.http || result.reason));
+  if (!job.alert && row.state === "alert") return processGiftDelivery_(code);
+  return row;
+}
+
+function retryGiftDeliveries_() {
+  const props = PropertiesService.getScriptProperties(), prefix = "GIFT_DELIVERY_V1_";
+  const due = [];
+  const receipts = props.getProperties();
+  Object.keys(receipts).filter(function(key){return key.indexOf(prefix) === 0;}).forEach(function(key) {
+    try {
+      const row = JSON.parse(receipts[key]);
+      if (["pending","retry","sending","alert","alerting"].indexOf(row.state) >= 0 && row.due <= Date.now()) due.push(row);
+    } catch (_) { Logger.log("Gift notification receipt unreadable"); }
+  });
+  due.sort(function(a,b){return a.due-b.due;}).slice(0,3).forEach(function(row){
+    try { processGiftDelivery_(row.code); } catch (_) { Logger.log("Gift notification retry deferred"); }
+  });
 }
 
 function inlineDiscordCode_(value) {

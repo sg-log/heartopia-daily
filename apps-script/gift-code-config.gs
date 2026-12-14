@@ -72,6 +72,7 @@ function testGiftCodeDiscordConnection() {
 }
 
 function runGiftCodeScheduler() {
+  try { retryGiftDeliveries_(); } catch (_) { Logger.log("Gift notification check deferred"); }
   const result = dispatchGiftCodeWorkflow_("poll");
   Logger.log("Gift code workflow dispatch accepted for channel " + result.channelId + ".");
   return result;

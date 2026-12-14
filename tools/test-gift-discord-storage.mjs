@@ -691,6 +691,12 @@ test('friend notifications contain only the announcement, escaped code and gift 
   const api = fs.readFileSync(new URL('../apps-script/weather-api.gs', import.meta.url), 'utf8');
   h.context.HEARTOPIA_DAILY_URL = 'https://sg-log.github.io/heartopia-daily/';
   h.context.formatDiscordGiftExpiry_ = text => text;
+  h.context.listGiftCodes_ = () => [candidate({code:"p7k5a3n9r2m8"}),candidate({code:"abc\x60123"})];
+  h.context.UrlFetchApp.fetch = (url,options) => {
+    assert.match(url,/\?wait=true$/);
+    h.events.reviewFetches.push(options);
+    return {getResponseCode:()=>200,getContentText:()=>'{"id":"123456789012345678"}'};
+  };
   h.properties.set('DISCORD_WEBHOOK_URL', 'https://discord.com/api/webhooks/test-only');
   vm.runInContext(api.slice(api.indexOf('function notifyDiscordGiftCode_'), api.indexOf('function sanitizeDiscordText_')), h.context);
   const privateUrl = 'https://discord.com/channels/111/222/333';
@@ -865,3 +871,93 @@ test('ambiguous multi-code official posts never create a guessed review', () => 
   assert.equal(h.rows.length,1);
 });
 
+
+function deliveryHarness() {
+  const h = makeHarness(), c = h.context;
+  const api = fs.readFileSync(new URL('../apps-script/weather-api.gs',import.meta.url),'utf8');
+  vm.runInContext(api.slice(api.indexOf('function notifyDiscordGiftCode_'),api.indexOf('function sanitizeDiscordText_')), c);
+  c.HEARTOPIA_DAILY_URL='https://site.invalid/';
+  const props=c.PropertiesService.getScriptProperties();
+  props.getProperties=()=>Object.fromEntries(h.properties);
+  h.properties.set('DISCORD_WEBHOOK_URL','https://friends.invalid/?wait=false');
+  h.properties.set('WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL','https://personal.invalid/');
+  let now=Date.now();
+  c.Date=class extends Date{static now(){return now;}};
+  h.tick=(ms=300000)=>{ now+=ms;c.retryGiftDeliveries_(); };
+  h.item=candidate();
+  c.listGiftCodes_=()=>[h.item];
+  h.key='GIFT_DELIVERY_V1_'+h.item.code;
+  h.receipt=()=>JSON.parse(h.properties.get(h.key));
+  h.send=()=>c.notifyDiscordGiftCode_(h.item);
+  h.status=[];h.called=[];
+  c.UrlFetchApp.fetch=(url,opts)=>{
+    h.called.push({url,body:JSON.parse(opts.payload)});
+    const code=h.status.shift();
+    if(code==='timeout')throw Error('private URL');
+    return {getResponseCode:()=>code,getContentText:()=>code===200?'{"id":"123456789012345678"}':code===429?'{"retry_after":420}':''};
+  };
+  return h;
+}
+
+test('gift delivery persists a receipt, respects rate limits and never repeats a confirmed code',()=>{
+  const h=deliveryHarness();h.status.push(429,200);
+  assert.equal(h.send().notified,false);assert.equal(h.receipt().state,'retry');
+  h.tick();assert.equal(h.called.length,1);
+  h.tick();h.tick();assert.equal(h.send().notified,true);
+  assert.equal(h.called.length,2);
+  assert.ok(h.called.every(x=>x.url==='https://friends.invalid/?wait=true'));
+  assert.equal(h.receipt().attempts[1].id,'123456789012345678');
+  assert.equal(h.receipt().state,'sent');
+  assert.doesNotMatch(JSON.stringify(h.receipt()),/https:|private URL/);
+});
+
+test('after three rejected posts only the personal webhook receives a warning',()=>{
+  const h=deliveryHarness();h.status.push(503,503,503,200);
+  h.send();h.tick();h.tick();h.tick();h.send();
+  assert.equal(h.receipt().state,'alerted');
+  assert.equal(h.called.length,4);
+  assert.equal(h.called[3].url,'https://personal.invalid/?wait=true');
+  assert.match(h.called[3].body.content,/3回失敗/);
+  assert.deepEqual(h.called[3].body.allowed_mentions,{parse:[]});
+});
+
+test('unconfirmed responses and interrupted sends cannot blindly replay a public post',()=>{
+  for(const kind of [204,'timeout','interrupted']){
+    const h=deliveryHarness();
+    if(kind==='interrupted'){
+      h.properties.set(h.key,JSON.stringify({code:h.item.code,state:'sending',due:1,attempts:[]}));
+      h.status.push(200);
+    }else{h.status.push(kind,200);h.send();}
+    h.tick();h.tick();h.send();
+    assert.equal(h.receipt().state,'alerted');
+    assert.equal(h.called.filter(x=>x.url.includes('friends')).length,kind==='interrupted'?0:1);
+    assert.match(h.called.at(-1).body.content,/不明/);
+    assert.doesNotMatch(JSON.stringify(h.receipt()),/private URL/);
+  }
+});
+
+test('cancel pending delivery when a gift expires, is hidden or is removed',()=>{
+  for(const state of ['expired','hidden','removed']){
+    const h=deliveryHarness();h.status.push(503);h.send();
+    if(state==='removed')h.context.listGiftCodes_=()=>[];
+    else if(state==='hidden')h.item.status='hidden';
+    else h.item.expiresAt='2000-01-01T00:00';
+    h.tick();assert.equal(h.called.length,1);assert.equal(h.receipt().state,'cancelled');
+  }
+});
+
+test('missing destination never falls back to the other channel and the scheduled poll still runs',()=>{
+  const h=deliveryHarness();h.properties.delete('DISCORD_WEBHOOK_URL');h.status.push(200);
+  h.send();h.tick();h.tick();assert.equal(h.called.length,1);
+  assert.equal(h.called[0].url,'https://personal.invalid/?wait=true');
+  h.context.retryGiftDeliveries_=()=>{throw Error('unavailable')};
+  h.context.dispatchGiftCodeWorkflow_=mode=>({mode});
+  assert.equal(h.context.runGiftCodeScheduler().mode,'poll');
+});
+
+test('a simultaneous attempt cannot duplicate an in-flight request',()=>{
+  const h=deliveryHarness();const send=h.context.UrlFetchApp.fetch;
+  h.context.UrlFetchApp.fetch=(url,opts)=>{h.send();h.tick(100);return send(url,opts);};
+  h.status.push(200);h.send();
+  assert.equal(h.called.length,1);assert.equal(h.receipt().state,'sent');
+});
