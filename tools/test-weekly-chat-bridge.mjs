@@ -23,7 +23,7 @@ function mockApi({rows=[],approved=[],write=true}={}) {
       if(JSON.stringify(row.weeks)!==JSON.stringify(payload.expected))return {ok:true,json:async()=>({ok:false,error:"Changed"})};
       for(const change of payload.updates){
         const index=(Date.parse(change.date+"T00:00:00Z")-Date.parse(payload.baseDate+"T00:00:00Z"))/86400000;
-        row.weeks["week"+index]=[change.weather];
+        row.weeks["week"+index]=Array.isArray(change.weather)?change.weather.slice():[change.weather];
       }
       return {ok:true,json:async()=>({ok:true,forecast:row})};
     }
@@ -113,4 +113,24 @@ test("owner's read issue leaves machine-readable snapshot in GitHub comment",asy
   assert.equal(m.comments.length,1);
   assert.match(m.comments[0],/HEARTOPIA_WEEKLY_CHAT_RESULT_V1/);
   assert.match(m.comments[0],/checkedAt/);
+});
+
+test("dual forecasts remain intact through read, save, reread, reuse and subsequent updates",async()=>{
+  const m=mockApi();
+  const dual=["雨","流星群"];
+  const raw={v:1,type:"save",baseDate:BASE,readAt:new Date().toISOString(),expected:empty(),expectedVisible:empty(),
+    updates:[{date:"2026-10-22",weather:dual}]};
+  const req=parseRequest(validIssue(raw));
+  assert.equal((await runRequest(req,{fetchFn:m.fake,adminKey:"test-only"})).verified,true);
+  const reread=await runRequest({type:"read",baseDate:BASE},{fetchFn:m.fake});
+  assert.deepEqual(reread.expected.week1,dual);
+  assert.deepEqual(reread.visible.week1,dual);
+  const next={...raw,expected:reread.expected,expectedVisible:reread.visible,updates:[{date:"2026-10-23",weather:"晴"}]};
+  assert.equal((await runRequest(parseRequest(validIssue(next)),{fetchFn:m.fake,adminKey:"test-only"})).verified,true);
+  assert.deepEqual(m.data[0].weeks.week1,dual);
+  assert.deepEqual(snapshot("2026-10-20",m.data,[]).visible.week2,dual);
+  const unchanged={...raw,expected:m.data[0].weeks,expectedVisible:m.data[0].weeks};
+  assert.equal((await runRequest(parseRequest(validIssue(unchanged)),{fetchFn:m.fake})).status,"no-change");
+  for(const bad of [[],["雨","雨"],["晴","雨","雪"],["雨","曇"],"雨/流星群"])
+    assert.throws(()=>parseRequest(validIssue({...raw,updates:[{date:"2026-10-22",weather:bad}]})));
 });

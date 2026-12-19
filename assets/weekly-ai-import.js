@@ -13,6 +13,11 @@ function offset(base,s){
  const utc=x=>{const [y,m,d]=x.split("-").map(Number);return Date.UTC(y,m-1,d);};
  return Math.round((utc(s)-utc(base))/86400000);
 }
+function weatherList(weather){
+ const list=Array.isArray(weather)?weather:[weather];
+ if(list.length<1||list.length>2||list.some(w=>!allowed.has(w))||new Set(list).size!==list.length) throw Error("天気は重複なく1〜2種類を指定してください。");
+ return list;
+}
 function parse(text,expected){
  if(typeof text!=="string"||text.length>12000) throw Error("JSONが長すぎます。");
  const fence=String.fromCharCode(96).repeat(3);
@@ -28,7 +33,7 @@ function parse(text,expected){
   const day=date(row.date),n=offset(baseDate,day);
   if(n<1||n>7||n<=prev) throw Error("日付は翌日〜7日後の昇順で、重複なく指定してください。");
   prev=n;
-  if(typeof row.weather!=="string"||!allowed.has(row.weather)) throw Error(day+"の天気が未判定または未対応です。");
+  weatherList(row.weather);
   return {date:day,weather:row.weather,key:"week"+n};
  });
  return {baseDate,days};
@@ -69,7 +74,7 @@ function mount(dep){
   if(records.length){
    for(const k of Object.keys(existing)){
     const value=records[0].weeks?.[k];
-    if(!Array.isArray(value)||value.length>1||value.some(w=>!allowed.has(w)))throw Error("保存済みの週間データが不正です。");
+    if(!Array.isArray(value)||value.length>2||value.some(w=>!allowed.has(w))||new Set(value).size!==value.length)throw Error("保存済みの週間データが不正です。");
     existing[k]=value;
    }
   }
@@ -103,8 +108,8 @@ function mount(dep){
    status.textContent="保存済み週間天気と照合中…";
    const {existing,visible}=await current(parsed.baseDate);
    if(dep.dateInput.value!==parsed.baseDate)throw Error("日付が変わりました。");
-   const changes=parsed.days.filter(d=>JSON.stringify(visible[d.key]||[])!==JSON.stringify([d.weather]));
-   out.textContent=[parsed.baseDate+"を基準とする週間予報",...parsed.days.map(d=>d.date+": "+((visible[d.key]||[]).join("・")||"未登録")+" → "+d.weather),"指定していない日付と今日の時間別天気は変更しません。"].join("\n");
+   const changes=parsed.days.filter(d=>JSON.stringify(visible[d.key]||[])!==JSON.stringify(weatherList(d.weather)));
+   out.textContent=[parsed.baseDate+"を基準とする週間予報",...parsed.days.map(d=>d.date+": "+((visible[d.key]||[]).join("・")||"未登録")+" → "+weatherList(d.weather).join("・")),"指定していない日付と今日の時間別天気は変更しません。"].join("\n");
    out.hidden=false;
    if(!changes.length){status.textContent="差分なし。保存不要です。";return;}
    plan={parsed,existing};
@@ -126,7 +131,7 @@ function mount(dep){
    try{
     const reread=await dep.readWeeklyForecasts();
     const saved=reread.forecasts.find(row=>row.baseDate===p.parsed.baseDate);
-    verified=Boolean(saved && p.parsed.days.every(day=>JSON.stringify(saved.weeks[day.key])===JSON.stringify([day.weather])));
+    verified=Boolean(saved && p.parsed.days.every(day=>JSON.stringify(saved.weeks[day.key])===JSON.stringify(weatherList(day.weather))));
    }catch(_){}
    status.textContent=verified
     ?"週間予報の保存と再取得を確認しました。公開画面でも表示を確認してください。"

@@ -129,7 +129,21 @@ async function runScenario(width,height,label){
     assert.equal(await firstDay.locator('time').getAttribute('datetime'),'2027-01-01');
     assert.equal(await firstDay.locator('time').textContent(),'1月1日');
     assert.match(await firstDay.ariaSnapshot(),/雨・雪/,'multiple weather values are retained');
-    assert.equal(await firstDay.locator('.weeklyWeatherIcons').textContent(),'☔ ☃','visible icons stay unchanged');
+    const dual=firstDay.locator('.weeklyWeatherIcons.isDual');
+    assert.equal(await dual.locator('.weeklyWeatherIconFirst').textContent(),'☔');
+    assert.equal(await dual.locator('.weeklyWeatherSlash').textContent(),'/');
+    assert.equal(await dual.locator('.weeklyWeatherIconSecond').textContent(),'☃');
+    const pair=await dual.evaluate(el=>{
+      const first=el.querySelector('.weeklyWeatherIconFirst'),second=el.querySelector('.weeklyWeatherIconSecond');
+      const a=first.getBoundingClientRect(),b=second.getBoundingClientRect(),cell=el.closest('.weeklyWeatherRow').getBoundingClientRect();
+      return {diagonal:a.left<b.left&&a.top<b.top,within:a.left>=cell.left&&b.right<=cell.right&&b.bottom<=cell.bottom,
+        size:parseFloat(getComputedStyle(first).fontSize)};
+    });
+    assert.ok(pair.diagonal&&pair.within&&pair.size<15,'dual icons fit the day cell diagonally: '+JSON.stringify(pair));
+    assert.equal(await page.locator('#weeklyBoundaryTest .weeklyWeatherRow').nth(2).locator('.weeklyWeatherIcons').textContent(),'🌈');
+    assert.equal(await page.locator('#weeklyBoundaryTest .weeklyWeatherRow').nth(2).locator('.isDual').count(),0);
+    const dualFocus=await page.evaluate(()=>focusWeatherItems({weeks:{week1:['雨','流星群']}},'2026-12-31'));
+    assert.deepEqual(dualFocus.map(item=>item.value),['雨','流星群']);
     await page.locator('#weeklyBoundaryTest').evaluate(node=>node.remove());
     assert.equal(await page.locator('#weatherResult .focusWeatherChip').first().textContent().then(x=>x.includes('🌈')),true,'rainbow forecast icon');
     const navStyle=await page.locator('.siteHeaderNav').evaluate(el=>{
@@ -148,8 +162,8 @@ async function runScenario(width,height,label){
       card:Number.parseFloat(getComputedStyle(document.getElementById('placeCard')).borderTopLeftRadius)
     }));
     assert.ok(controls.date<=10&&controls.today<=10&&controls.card<=14,'refined square controls '+JSON.stringify(controls));
-    assert.equal(await page.locator('#today .compactCopy details').count(),1,'Discord copy accordion');
-    await page.locator('#today .compactCopy > details > summary').click();
+    assert.equal(await page.locator('#today .compactCopy details > summary').filter({hasText:'Discord用コピー'}).count(),1,'Discord copy accordion');
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     await page.locator('#copyBtn').click();
     await page.locator('#copyStatus').filter({hasText:'コピーしました'}).waitFor({state:'visible'});
     const discordCopy=await page.evaluate(()=>navigator.clipboard.readText());
@@ -180,7 +194,7 @@ async function runScenario(width,height,label){
       const fallback=await page.evaluate(async()=>{const d=E.targetDate.value,c=await drawShareImageCanvas(d,dayData(cycleDay(d)),weatherData(d),{withImages:false});return c.toDataURL('image/png').split(',')[1];});
       await writeFile(path.join(screenshots,'weekly-share-no-art.png'),Buffer.from(fallback,'base64'));
     }
-    await page.locator('#today .compactCopy > details > summary').click();
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     assert.equal(await page.locator('#tomorrowBtn').evaluate(el=>el.parentElement.contains(document.getElementById('shareTodayImageBtn'))),true,'share beside tomorrow');
 
     const overflow=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,view:window.innerWidth}));
@@ -433,7 +447,7 @@ test('Image sharing includes the canonical public URL without private route data
     await page.evaluate(()=>history.replaceState(null,'','?admin=1&pending=DO_NOT_SHARE&restoreId=DO_NOT_SHARE#weekly-import=DO_NOT_SHARE'));
     await page.locator('#shareTodayImageBtn').click();
     await page.waitForFunction(()=>window.sharedForTest.length===1);
-    await page.locator('#today .compactCopy > details > summary').click();
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     await page.locator('#shareImageBtn').click();
     await page.waitForFunction(()=>window.sharedForTest.length===2);
     const payloads=await page.evaluate(()=>window.sharedForTest);

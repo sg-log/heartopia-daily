@@ -269,6 +269,28 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
   line-height:1;
   min-height:18px;
 }
+.weeklyWeatherIcons.isDual{
+  position:relative;
+  width:28px;
+  height:18px;
+}
+.weeklyWeatherIcons.isDual .weeklyWeatherIconFirst,
+.weeklyWeatherIcons.isDual .weeklyWeatherIconSecond{
+  position:absolute;
+  font-size:12px;
+  line-height:1;
+}
+.weeklyWeatherIconFirst{top:0;left:0}
+.weeklyWeatherIconSecond{bottom:0;right:0}
+.weeklyWeatherIcons.isDual .weeklyWeatherSlash{
+  position:absolute;
+  left:50%;top:50%;
+  transform:translate(-50%,-50%);
+  font-size:13px;
+  color:var(--subtle);
+  font-weight:400;
+  line-height:1;
+}
 .compactWeatherWeek{
   display:grid;
   grid-template-columns:repeat(7,minmax(0,1fr));
@@ -1865,7 +1887,7 @@ button.secondary,button.danger{border-radius:9px}
 
 <script src="assets/puzzles/puzzles-data.js?v=20261203"></script>
 <script src="assets/weather-screenshot-core.js"></script>
-<script src="assets/weekly-ai-import.js?v=20261020"></script>
+<script src="assets/weekly-ai-import.js?v=20261219-dual"></script>
 <script>
 const PUBLIC_SITE_URL = "https://sg-log.github.io/heartopia-daily/";
 const WEATHER_API_URL = "https://script.google.com/macros/s/AKfycbwoPLuj0rSsennsx01-B-6UxqBjqnPieocgVLQnJMKEgRw6fZziV5ZGVA3SusjVLF3o/exec";
@@ -3476,16 +3498,22 @@ function representativeWeather(w){
   }
   return "未登録";
 }
+function weeklyIconMarkup(values){
+  const icons = weatherValues(values).map(value => weatherIcon(value)).filter(Boolean);
+  if(icons.length === 2){
+    return `<span class="weeklyWeatherIcons isDual" aria-hidden="true"><span class="weeklyWeatherIconFirst">${esc(icons[0])}</span><span class="weeklyWeatherSlash">/</span><span class="weeklyWeatherIconSecond">${esc(icons[1])}</span></span>`;
+  }
+  return `<span class="weeklyWeatherIcons" aria-hidden="true">${esc(icons.join(" ") || "—")}</span>`;
+}
 function weeklyRowsHtml(w, baseDate, className="weeklyWeather"){
   if(!w) return "";
   return `<div class="${esc(className)}" role="group" aria-label="週間天気">${WEATHER_WEEK_KEYS.map((key, index) => {
     const info = weekDateInfo(baseDate, index);
-    const icons = compactWeatherText(w.weeks?.[key], "—");
     return `
       <div class="weeklyWeatherRow" data-week-key="${esc(key)}">
         <time class="weeklyWeatherDayNum" datetime="${esc(info.date)}"><span class="visuallyHidden">${esc(info.month)}月</span>${esc(info.dayNum)}<span class="visuallyHidden">日</span></time>
         <div class="weeklyWeatherDay">${esc(info.day)}</div>
-        <div class="weeklyWeatherText"><span class="weeklyWeatherIcons" aria-hidden="true">${esc(icons)}</span><span class="visuallyHidden">${esc(weatherValues(w.weeks?.[key]).join("・") || "未登録")}</span></div>
+        <div class="weeklyWeatherText">${weeklyIconMarkup(w.weeks?.[key])}<span class="visuallyHidden">${esc(weatherValues(w.weeks?.[key]).join("・") || "未登録")}</span></div>
       </div>
     `;
   }).join("")}</div>`;

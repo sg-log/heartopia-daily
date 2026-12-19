@@ -399,7 +399,7 @@ function getWeeklyForecastSheet_(create) {
 function weeklyForecastValues_(row) {
   const result = {};
   WEEK_HEADERS.forEach(function(key, i) {
-    result[key] = normalizeSlotList_(row[i + 1]).filter(function(w) { return VALID_WEATHER_VALUES.indexOf(w) >= 0; }).slice(0,1);
+    result[key] = normalizeSlotList_(row[i + 1]).filter(function(w) { return VALID_WEATHER_VALUES.indexOf(w) >= 0; }).slice(0,2);
   });
   return result;
 }
@@ -420,8 +420,10 @@ function saveWeeklyForecast_(body) {
   if (!body.expected || typeof body.expected !== "object") throw new Error("更新前の週間データを指定してください");
   const expected = {};
   WEEK_HEADERS.forEach(function(key) {
-    if (!Array.isArray(body.expected[key]) || body.expected[key].length > 1) throw new Error("更新前の週間データが不正です");
-    expected[key] = validateSlotListForWrite_(body.expected[key], key);
+    if (!Array.isArray(body.expected[key]) || body.expected[key].length > 2 ||
+        body.expected[key].some(function(w) { return VALID_WEATHER_VALUES.indexOf(w) < 0; }) ||
+        new Set(body.expected[key]).size !== body.expected[key].length) throw new Error("更新前の週間データが不正です");
+    expected[key] = body.expected[key].slice();
   });
   const unique = {};
   const validated = updates.map(function(update) {
@@ -430,9 +432,11 @@ function saveWeeklyForecast_(body) {
     const day = Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(baseDate + "T00:00:00Z")) / 86400000);
     if (day < 1 || day > 7 || unique[day]) throw new Error("基準日の翌日から7日後までの日付を重複なく指定してください");
     unique[day] = true;
-    const weather = String(update.weather || "").trim();
-    if (VALID_WEATHER_VALUES.indexOf(weather) < 0) throw new Error("未対応の天気があります");
-    return {key:"week"+day, weather:weather};
+    const weather = Array.isArray(update.weather) ? update.weather : [update.weather];
+    if (weather.length < 1 || weather.length > 2 ||
+        weather.some(function(w) { return VALID_WEATHER_VALUES.indexOf(w) < 0; }) ||
+        new Set(weather).size !== weather.length) throw new Error("週間天気は重複なく1〜2種類を指定してください");
+    return {key:"week"+day, weather:weather.slice()};
   });
   return withScriptLock_(function() {
     const sheet = getWeeklyForecastSheet_(true);
@@ -447,7 +451,7 @@ function saveWeeklyForecast_(body) {
     if (WEEK_HEADERS.some(function(key) { return JSON.stringify(current[key]) !== JSON.stringify(expected[key]); })) {
       throw new Error("週間予報が別の操作で更新されました。再確認してください");
     }
-    validated.forEach(function(u) { current[u.key] = [u.weather]; });
+    validated.forEach(function(u) { current[u.key] = u.weather; });
     const values = WEEK_HEADERS.map(function(key) {return JSON.stringify(current[key]);});
     const timestamp = new Date().toISOString();
     if (matches.length) {
