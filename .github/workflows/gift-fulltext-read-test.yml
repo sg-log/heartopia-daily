@@ -14,14 +14,23 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Fetch the complete official announcement without registration or notifications
-        env:
-          GIFT_X_RENDER_FULL_TEXT: "1"
+      - name: Compare public preview APIs with the observed official text, without registration or notifications
         run: |
           node --input-type=module <<'JS'
-          import {fetchOfficialPost} from './tools/gift-x-backup.mjs';
-          const diagnostics=[];
-          const post=await fetchOfficialPost(fetch,'Heartopia_JP','2134212145986297919',true,diagnostics);
-          console.log(JSON.stringify({post,diagnostics}));
-          if(!post || post.incomplete || !post.text.includes('HAPPYHOUR') || !post.text.includes('50000') || !post.text.includes('2027年2月1日')) throw Error('Full official text not confirmed');
+          import fs from 'node:fs';
+          import {extractFullOfficialPost} from './tools/gift-x-backup.mjs';
+          const statusId='2134212145986297919', handle='Heartopia_JP';
+          const fixture=JSON.parse(fs.readFileSync('tools/gift-winter-fixture.json','utf8'));
+          const expected=extractFullOfficialPost(fixture.html,{handle,statusId,oembedText:'❄️ 冬のサプライズプレゼント！ ❄️\n\n寒い日が続いていますね。…'});
+          if(!expected)throw Error('Official fixture missing');
+          const results=await Promise.all(['api.fxtwitter.com','api.vxtwitter.com'].map(async host=>{
+            const response=await fetch(`https://${host}/${handle}/status/${statusId}`,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{'User-Agent':'heartopia-daily-gift-research/1.0 (+https://github.com/sg-log/heartopia-daily)'}});
+            if(!response.ok)throw Error(host+' HTTP '+response.status);
+            const data=await response.json();
+            const row=host==='api.fxtwitter.com'?{text:data.tweet?.text,id:data.tweet?.id,author:data.tweet?.author?.screen_name,url:data.tweet?.url}:{text:data.text,id:data.tweetID,author:data.user_screen_name,url:data.tweetURL};
+            const url=new URL(row.url);
+            if(String(row.id)!==statusId||row.author!==handle||!['x.com','twitter.com'].includes(url.hostname)||url.pathname!==`/${handle}/status/${statusId}`||row.text?.trim()!==expected.trim())throw Error(host+' differs from official post');
+            return {provider:host,verified:true,characters:row.text.length,code:'HAPPYHOUR',officialTextMatch:true};
+          }));
+          console.log(JSON.stringify({ok:true,results,writes:0,notifications:0}));
           JS
