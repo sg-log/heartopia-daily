@@ -129,7 +129,21 @@ async function runScenario(width,height,label){
     assert.equal(await firstDay.locator('time').getAttribute('datetime'),'2027-01-01');
     assert.equal(await firstDay.locator('time').textContent(),'1月1日');
     assert.match(await firstDay.ariaSnapshot(),/雨・雪/,'multiple weather values are retained');
-    assert.equal(await firstDay.locator('.weeklyWeatherIcons').textContent(),'☔ ☃','visible icons stay unchanged');
+    const dual=firstDay.locator('.weeklyWeatherIcons.isDual');
+    assert.equal(await dual.locator('.weeklyWeatherIconFirst').textContent(),'☔');
+    assert.equal(await dual.locator('.weeklyWeatherSlash').textContent(),'/');
+    assert.equal(await dual.locator('.weeklyWeatherIconSecond').textContent(),'☃');
+    const pair=await dual.evaluate(el=>{
+      const first=el.querySelector('.weeklyWeatherIconFirst'),second=el.querySelector('.weeklyWeatherIconSecond');
+      const a=first.getBoundingClientRect(),b=second.getBoundingClientRect(),cell=el.closest('.weeklyWeatherRow').getBoundingClientRect();
+      return {diagonal:a.left<b.left&&a.top<b.top,within:a.left>=cell.left&&b.right<=cell.right&&b.bottom<=cell.bottom,
+        size:parseFloat(getComputedStyle(first).fontSize)};
+    });
+    assert.ok(pair.diagonal&&pair.within&&pair.size<15,'dual icons fit the day cell diagonally: '+JSON.stringify(pair));
+    assert.equal(await page.locator('#weeklyBoundaryTest .weeklyWeatherRow').nth(2).locator('.weeklyWeatherIcons').textContent(),'🌈');
+    assert.equal(await page.locator('#weeklyBoundaryTest .weeklyWeatherRow').nth(2).locator('.isDual').count(),0);
+    const dualFocus=await page.evaluate(()=>focusWeatherItems({weeks:{week1:['雨','流星群']}},'2026-12-31'));
+    assert.deepEqual(dualFocus.map(item=>item.value),['雨','流星群']);
     await page.locator('#weeklyBoundaryTest').evaluate(node=>node.remove());
     assert.equal(await page.locator('#weatherResult .focusWeatherChip').first().textContent().then(x=>x.includes('🌈')),true,'rainbow forecast icon');
     const navStyle=await page.locator('.siteHeaderNav').evaluate(el=>{

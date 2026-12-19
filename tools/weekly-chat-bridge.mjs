@@ -22,15 +22,20 @@ function keysMatch(obj, keys) {
   return obj && typeof obj === "object" && !Array.isArray(obj) &&
     Object.keys(obj).sort().join("|") === keys.slice().sort().join("|");
 }
-function values(arr, max = 1) {
+function values(arr, max = 2) {
   if (!Array.isArray(arr) || arr.length > max || arr.some(w => !WEATHER.has(w)) ||
       new Set(arr).size !== arr.length) throw Error("Invalid stored weather");
   return arr.slice();
 }
+function updateValues(weather) {
+  const result = values(Array.isArray(weather) ? weather : [weather]);
+  if (!result.length) throw Error("Weather must contain 1 or 2 distinct values");
+  return result;
+}
 function blank() {
   return Object.fromEntries(KEYS.map(key => [key, []]));
 }
-function normalizedWeeks(weeks, max = 1) {
+function normalizedWeeks(weeks, max = 2) {
   const obj = blank();
   if (!weeks || typeof weeks !== "object" || Array.isArray(weeks)) throw Error("Invalid week data");
   for (const key of KEYS) obj[key] = values(weeks[key] || [], max);
@@ -68,8 +73,9 @@ export function parseRequest(issue) {
     if (!keysMatch(row,["date","weather"])) throw Error("Invalid day entry");
     const date = validDate(row.date);
     const offset = (Date.parse(date+"T00:00:00Z") - Date.parse(baseDate+"T00:00:00Z")) / 86400000;
-    if (!Number.isInteger(offset) || offset < 1 || offset > 7 || days.has(date) || !WEATHER.has(row.weather))
+    if (!Number.isInteger(offset) || offset < 1 || offset > 7 || days.has(date))
       throw Error("Invalid or repeated forecast day");
+    updateValues(row.weather);
     days.add(date);
     return {date,weather:row.weather};
   });
@@ -144,7 +150,7 @@ export async function runRequest(request,{fetchFn=fetch,adminKey=""}={}) {
   }
   if (request.updates.every(row => {
     const i=(Date.parse(row.date+"T00:00:00Z")-Date.parse(request.baseDate+"T00:00:00Z"))/86400000;
-    return JSON.stringify(before.visible["week"+i])===JSON.stringify([row.weather]);
+    return JSON.stringify(before.visible["week"+i])===JSON.stringify(updateValues(row.weather));
   })) return {ok:true,type:"save",status:"no-change",baseDate:request.baseDate,verified:true};
   if (!adminKey) throw Error("GitHub Actions WEATHER_ADMIN_KEY is missing");
   const payload = {action:"saveWeeklyForecast",adminKey,baseDate:request.baseDate,
@@ -159,7 +165,8 @@ export async function runRequest(request,{fetchFn=fetch,adminKey=""}={}) {
   const after = await readLive(request.baseDate,fetchFn);
   const success = request.updates.every(row=>{
     const i=(Date.parse(row.date+"T00:00:00Z")-Date.parse(request.baseDate+"T00:00:00Z"))/86400000;
-    return JSON.stringify(after.expected["week"+i])===JSON.stringify([row.weather]);
+    const intended = JSON.stringify(updateValues(row.weather));
+    return JSON.stringify(after.expected["week"+i])===intended && JSON.stringify(after.visible["week"+i])===intended;
   });
   return {ok:success,type:"save",status:success?"saved":"verify-failed",baseDate:request.baseDate,
     verified:success,days:request.updates};

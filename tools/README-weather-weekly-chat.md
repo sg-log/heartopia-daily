@@ -31,6 +31,7 @@ JSONの手作業貼付、管理画面の差分照合、管理画面の保存ボ�
    <!-- HEARTOPIA_WEEKLY_CHAT_REQUEST_V1
    {"v":1,"type":"save","baseDate":"2026-10-21","readAt":"2026-10-21T10:00:00.000Z","expected":{"week1":[],"week2":[],"week3":[],"week4":[],"week5":[],"week6":[],"week7":[]},"expectedVisible":{"week1":[],"week2":[],"week3":[],"week4":[],"week5":[],"week6":[],"week7":[]},"updates":[{"date":"2026-10-22","weather":"流星群"}]}
    -->
+   1種類の日は従来通り `weather:"雨"`、2種類の日はスクショの順に `weather:["雨","流星群"]` と指定する。同じ日付を複数行に分けない。重複・3種類以上は拒否する。
    **重要: expected、expectedVisible、readAtは必ず直近のREAD結果をそのままコピーする。空配列を固定で使わない。**
 5. SAVE Issueコメントを読み、ok:true / type:save / verified:trueを確認して初めてユーザーへ成功報告する。コメントがない場合はActions実行中として扱い、保存済みと言わない。
 6. stale-comparison、タイムアウト、認証失敗なら勝手に再送せず、再度READから始める。GitHub issueはopenedで処理するので後から編集しても再実行されない。

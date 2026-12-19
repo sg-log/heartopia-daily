@@ -117,7 +117,7 @@ test("リンクを開くだけでは保存せず、差分確認後に週間デ�
   apiPost:async payload=>{
    saved=payload;
    const weeks=JSON.parse(JSON.stringify(empty));
-   payload.updates.forEach((d,i)=>{weeks["week"+(i+1)]=[d.weather];});
+   payload.updates.forEach((d,i)=>{weeks["week"+(i+1)]=Array.isArray(d.weather)?d.weather.slice():[d.weather];});
    backend={ok:true,forecasts:[{baseDate:payload.baseDate,weeks}]};
    return {ok:true,forecast:backend.forecasts[0]};
   }
@@ -136,4 +136,28 @@ test("リンクを開くだけでは保存せず、差分確認後に週間デ�
  assert.equal(saved.updates.length,7);
  assert.equal(renderCount,1);
  assert.match(elements.aiWeeklyImportStatus.textContent,/保存と再取得を確認/);
+});
+
+test("二種類の週間予報を保存・再取得し、単一の天気と共存させる",()=>{
+ const api=fakeBackend(),empty=Object.fromEntries(Array.from({length:7},(_,i)=>["week"+(i+1),[]]));
+ const dual=["雨","流星群"],entry={date:"2026-10-21",weather:dual};
+ assert.deepEqual(JSON.parse(JSON.stringify(parse(payload(baseDate,[entry]),baseDate).days[0].weather)),dual);
+ const save=(expected,updates)=>JSON.parse(api.save({adminKey:"SECRET",baseDate,expected,updates}).text);
+ const first=save(empty,[entry,{date:"2026-10-22",weather:"晴"}]);
+ assert.deepEqual(first.forecast.weeks.week1,dual);
+ const current=JSON.parse(JSON.stringify(api.list()[0].weeks));
+ assert.deepEqual(current.week1,dual);
+ assert.deepEqual(current.week2,["晴"]);
+ assert.throws(()=>save(empty,[{date:"2026-10-23",weather:"虹"}]),/更新/);
+ save(current,[{date:"2026-10-23",weather:"虹"}]);
+ const after=JSON.parse(JSON.stringify(api.list()[0].weeks));
+ assert.deepEqual(after.week1,dual);
+ assert.deepEqual(after.week2,["晴"]);
+ assert.deepEqual(after.week3,["虹"]);
+ for(const bad of [[],["雨","雨"],["晴","雨","雪"],["雨","曇"],"雨/流星群"]){
+  const invalid={date:"2026-10-24",weather:bad};
+  assert.throws(()=>parse(payload(baseDate,[invalid]),baseDate));
+  assert.throws(()=>save(after,[invalid]));
+ }
+ assert.equal(api.visited.includes("weather_reports"),false);
 });
