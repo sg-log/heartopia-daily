@@ -85,7 +85,7 @@ function looksLikeGiftText(text) {
 export function normalizeOfficialGiftText(text) {
   const source = String(text || "");
   const block = /^[^\S\n]*(?:🎁\s*)?【\s*(?:招待状のプレゼント\s*[（(]\s*ギフト\s*コード\s*[）)]|ギフト\s*コード)\s*】[^\S\n]*\r?\n\s*([A-Za-z0-9][A-Za-z0-9_-]{5,99})[^\S\n]*\r?\n([\s\S]*?)^[^\S\n]*(?:⏰\s*)?【\s*ギフト\s*コード\s*有効期限\s*】[^\S\n]*\r?\n([^\n]+)/gm;
-  return source.replace(block, (original, code, rewards, deadline) => {
+  const invitation = source.replace(block, (original, code, rewards, deadline) => {
     const lines = rewards.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!lines.length || lines.length > 25 || lines.some(line => !/^.+?\s*[×xX*]\s*\d+\s*$/.test(line))) return original;
     // Keep malformed deadlines out of automatic registration; the existing
@@ -93,6 +93,62 @@ export function normalizeOfficialGiftText(text) {
     if (!/^\s*20\d{2}年\s*\d{1,2}月\s*\d{1,2}日\s+\d{1,2}:\d{2}\s*[（(]UTC\+9[）)](?:\s*まで)?\s*$/.test(deadline)) return original;
     return 'Gift Code: ' + code + '\nRewards:\n' + lines.join('\n') + '\nRedemption Deadline: ' + deadline.trim();
   });
+  // An explicitly delimited reward block can contain thousands separators.
+  // Convert only quantities, and never accept just a valid prefix of the list.
+  return invitation.replace(/^[^\S\n]*(?:✨\s*)?【ギフト内容】[^\S\n]*\r?\n([\s\S]*?)^[^\S\n]*(?:⏰\s*)?【有効期限】[^\S\n]*\r?\n([^\n]+)/gm,
+    (original, rewards, deadline) => {
+      const lines = rewards.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+      if (!lines.length || lines.length > 25) return original;
+      const normalized = [];
+      for (const line of lines) {
+        const item = line.match(/^(.+?)\s*[×xX*]\s*(\d{1,3}(?:,\d{3})+|\d+)\s*$/);
+        if (!item) return original;
+        normalized.push(item[1] + ' ×' + item[2].replaceAll(',', ''));
+      }
+      if (!/^\s*20\d{2}年\s*\d{1,2}月\s*\d{1,2}日\s+\d{1,2}:\d{2}\s*[（(]UTC\+9[）)](?:\s*まで)?\s*$/.test(deadline)) return original;
+      return 'Rewards:\n' + normalized.join('\n') + '\nRedemption Deadline: ' + deadline.trim();
+    });
+}
+
+const previewRequests = new Map();
+// These public services are supplemental copies, never a replacement for the
+// official oEmbed author check. Require both copies to agree on the whole body.
+export async function fetchPreviewFullText(fetchImpl, { handle, statusId, oembedText }) {
+  if (!OFFICIAL_X_HANDLES.some(value => value.toLowerCase() === String(handle).toLowerCase())
+      || !/^\d{15,25}$/.test(String(statusId))) return null;
+  const prefix = String(oembedText || '').replace(/(?:…|\.{3})\s*$/, '').replace(/\s+/g, '');
+  if (prefix.length < 20) return null;
+  const rows = await Promise.all(['api.fxtwitter.com','api.vxtwitter.com'].map(async host => {
+    try {
+      const response = await fetchImpl('https://' + host + '/' + handle + '/status/' + statusId, {
+        redirect:'error', signal:AbortSignal.timeout(15000),
+        headers:{'User-Agent':USER_AGENT, Accept:'application/json'}
+      });
+      if (!response.ok) return null;
+      const body = await response.text();
+      if (body.length > 2_000_000) return null;
+      const data = JSON.parse(body);
+      if (host === 'api.fxtwitter.com' && data.code !== 200) return null;
+      const row = host === 'api.fxtwitter.com'
+        ? {id:data.tweet?.id, url:data.tweet?.url, author:data.tweet?.author?.screen_name, text:data.tweet?.text}
+        : {id:data.tweetID, url:data.tweetURL, author:data.user_screen_name, text:data.text};
+      if (String(row.id) !== statusId || String(row.author).toLowerCase() !== handle.toLowerCase()
+          || !officialStatusUrl(row.url,handle,statusId) || typeof row.text !== 'string') return null;
+      const text = row.text.replace(/\r\n?/g,'\n').trim();
+      if (!text || text.length > 12000 || /(?:…|\.{3})\s*$/.test(text)
+          || !text.replace(/\s+/g,'').startsWith(prefix)) return null;
+      return text;
+    } catch { return null; }
+  }));
+  return rows.every(Boolean) && rows[0] === rows[1] ? rows[0] : null;
+}
+function cachedPreviewFullText(fetchImpl, options) {
+  const key = options.handle.toLowerCase() + ':' + options.statusId;
+  if (!previewRequests.has(key)) {
+    if (previewRequests.size >= 8) return null;
+    previewRequests.set(key, fetchPreviewFullText(fetchImpl, options));
+  }
+  return previewRequests.get(key);
 }
 
 async function fetchText(fetchImpl, url) {
@@ -220,7 +276,8 @@ async function discoverFromSearch(fetchImpl, handle, provider = 'bing') {
   }
 }
 
-export async function fetchOfficialPost(fetchImpl, handle, statusId, includeIncomplete = false, diagnostics) {
+export async function fetchOfficialPost(fetchImpl, handle, statusId, includeIncomplete = false, diagnostics,
+  renderFullText = process.env.GIFT_X_PREVIEW_FULL_TEXT === '1' ? options => cachedPreviewFullText(fetchImpl, options) : null) {
   const sourceUrl = `https://x.com/${handle}/status/${statusId}`;
   const endpoint = new URL("https://publish.twitter.com/oembed");
   endpoint.searchParams.set("url", sourceUrl);
@@ -255,6 +312,15 @@ export async function fetchOfficialPost(fetchImpl, handle, statusId, includeInco
         if (expanded) { text = expanded; incomplete = false; }
       } catch (error) {
         diagnostics?.push({ source: 'official-full-text', handle, statusId, ok: false, error: String(error?.message || error).slice(0, 240) });
+      }
+    }
+    if (text && incomplete && renderFullText) {
+      try {
+        const expanded = await renderFullText({handle,statusId,oembedText:text});
+        diagnostics?.push({source:'preview-full-text',handle,statusId,ok:Boolean(expanded)});
+        if (expanded) {text=expanded;incomplete=false;}
+      } catch (error) {
+        diagnostics?.push({source:'preview-full-text',handle,statusId,ok:false,error:String(error?.message||error).slice(0,240)});
       }
     }
     if (!incomplete) text = normalizeOfficialGiftText(text);
@@ -578,4 +644,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   });
 }
-

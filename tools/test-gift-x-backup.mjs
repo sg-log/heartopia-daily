@@ -13,11 +13,78 @@ import {
   isOfficialXAuthorUrl,
   runGiftXBackup,
   shouldRunXBackup,
-  normalizeOfficialGiftText, fetchOfficialPost,
+  normalizeOfficialGiftText, fetchOfficialPost, fetchPreviewFullText,
   extractListingCandidates, reconcileGiftListings, notifyGiftReviews, captureGiftReviewScreenshot
 } from "./gift-x-backup.mjs";
 
 const invitation = JSON.parse(fs.readFileSync(new URL('./gift-invitation-fixture.json', import.meta.url), 'utf8'));
+const winter = JSON.parse(fs.readFileSync(new URL('./gift-winter-fixture.json', import.meta.url), 'utf8'));
+const winterPrefix = '❄️ 冬のサプライズプレゼント！ ❄️\n\n寒い日が続いていますね。\n開拓者の皆様、暖かくしてお過ごしくださいね～！🧣\nそんな冬の日々に、少しでも温もりをお届けできるよう、皆様にサプライズプレゼントをご用意しました！🏡💛\n\n🎁 ギフトコード：HAPPYHOUR\n\n✨ 【ギフト内容】\n💎 月の水晶 ×50\n🪙…';
+test('matching public copies extend the official prefix and reach the existing gift parser', async()=>{
+  const args={handle:'Heartopia_JP',statusId:'2134212145986297919',oembedText:winterPrefix};
+  const text=extractFullOfficialPost(winter.html,args);
+  const fetchImpl=async (input,init)=>{
+    assert.equal(init.redirect,'error');
+    assert.equal(init.headers.Authorization,undefined);
+    const host=new URL(input).hostname;
+    return Response.json(host==='api.fxtwitter.com'
+      ? {code:200,tweet:{id:args.statusId,url:winter.sourceUrl,author:{screen_name:args.handle},text}}
+      : {tweetID:args.statusId,tweetURL:winter.sourceUrl,user_screen_name:args.handle,text});
+  };
+  const full=await fetchPreviewFullText(fetchImpl,args);
+  assert.equal(full,text);
+  const parsed=parseInvitation(normalizeOfficialGiftText(full));
+  assert.equal(parsed.code,'HAPPYHOUR');assert.equal(parsed.expiresAt,'2027-02-01T00:59');
+  assert.ok(parsed.reward.includes('コイン×50000'));
+});
+test('preview copies cannot supply another author, post, changed body, truncation or only one successful source',async()=>{
+  const args={handle:'Heartopia_JP',statusId:'2134212145986297919',oembedText:winterPrefix};
+  const text=extractFullOfficialPost(winter.html,args);
+  const base={tweetID:args.statusId,tweetURL:winter.sourceUrl,user_screen_name:args.handle,text};
+  for(const change of [
+    {tweetID:'2134212145986297920'}, {tweetURL:'https://example.com/Heartopia_JP/status/'+args.statusId},
+    {user_screen_name:'fakeheartopia'}, {text:text.replace('×50,000','×60,000')},
+    {text:'Another post '+text}, {text:text+'…'}, {text:''}, {error:'down'},
+  ]){
+    const result=await fetchPreviewFullText(async input=>new URL(input).hostname==='api.fxtwitter.com'
+      ? Response.json({code:200,tweet:{id:args.statusId,url:winter.sourceUrl,author:{screen_name:args.handle},text}})
+      : Response.json({...base,...change,...(change.error?{text:null}:{})}),args);
+    assert.equal(result,null);
+  }
+  assert.equal(await fetchPreviewFullText(async()=>new Response('',{status:503}),args),null);
+  assert.equal(await fetchPreviewFullText(async()=>{throw Error('timeout');},args),null);
+});
+test('a loading shell falls back to rendered official HTML and parses all winter rewards and expiry', async () => {
+  const diagnostics=[];
+  let renders=0;
+  const post=await fetchOfficialPost(async url => String(url).includes('publish.twitter.com')
+    ? Response.json({author_url:'https://x.com/Heartopia_JP',html:'<p>'+winterPrefix.replaceAll('\n','<br>')+'</p>'})
+    : new Response('<html><title>X</title>Loading...</html>'), 'Heartopia_JP','2134212145986297919',true,diagnostics,
+    async options => { renders++;return extractFullOfficialPost(winter.html,options); });
+  assert.equal(renders,1);
+  assert.equal(post.incomplete,false);
+  const parsed=parseInvitation(post.text);
+  assert.equal(parsed.ok,true);
+  assert.equal(parsed.code,'HAPPYHOUR');
+  assert.equal(parsed.reward,'月の水晶×50\nコイン×50000\nマーメイドの香水×3\nマーメイドの魚寄せ装置×3\n便利な修理箱×5\n良質肥料×10');
+  assert.equal(parsed.expiresAt,'2027-02-01T00:59');
+  assert.equal(diagnostics.find(x=>x.source==='preview-full-text').ok,true);
+});
+test('unavailable rendering keeps an incomplete gift unresolved', async () => {
+  for(const renderer of [async()=>null,async()=>{throw Error('Login required');}]){
+    const post=await fetchOfficialPost(async url=>String(url).includes('publish.twitter.com')
+      ? Response.json({author_url:'https://x.com/Heartopia_JP',html:'<p>'+winterPrefix.replaceAll('\n','<br>')+'</p>'})
+      : new Response('Loading'), 'Heartopia_JP','2134212145986297919',true,[],renderer);
+    assert.equal(post.incomplete,true);
+    assert.equal(parseInvitation(post.text).ok,false);
+  }
+});
+test('winter reward adaptation rejects ambiguous quantities or an incomplete list',()=>{
+  const text=extractFullOfficialPost(winter.html,{handle:'Heartopia_JP',statusId:'2134212145986297919',oembedText:winterPrefix});
+  for(const invalid of [text.replace('50,000','50,00'),text.replace('🧜‍♀️ マーメイドの香水 ×3','報酬未定'),text.replace('【有効期限】','【配信日時】')])
+    assert.equal(normalizeOfficialGiftText(invalid),invalid);
+  assert.equal(normalizeOfficialGiftText(normalizeOfficialGiftText(text)),normalizeOfficialGiftText(text));
+});
 test('author-only real-time discovery finds an invitation missed by keyword search when the profile is blocked', async () => {
   const id = '2128051545954832609';
   const result = await discoverOfficialXGiftPosts({handles:['Heartopia_JP'], maxPostsPerHandle:1, fetchImpl: async url => {
@@ -542,4 +609,3 @@ test('a stale real-time index cannot hide a newer official post found by another
   assert.deepEqual(result.posts.map(post=>post.statusId),[ids[1],ids[0]]);
   assert.equal(result.coverage.state,'degraded');
 });
-
