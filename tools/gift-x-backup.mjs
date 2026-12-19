@@ -110,35 +110,45 @@ export function normalizeOfficialGiftText(text) {
     });
 }
 
-let renderedAttempts = 0;
-export async function renderOfficialPost({ handle, statusId, oembedText }, options = {}) {
+const previewRequests = new Map();
+// These public services are supplemental copies, never a replacement for the
+// official oEmbed author check. Require both copies to agree on the whole body.
+export async function fetchPreviewFullText(fetchImpl, { handle, statusId, oembedText }) {
   if (!OFFICIAL_X_HANDLES.some(value => value.toLowerCase() === String(handle).toLowerCase())
-      || !/^\d{15,25}$/.test(String(statusId)) || renderedAttempts >= 2) return null;
-  const age = Date.now() - (Number(BigInt(statusId) >> 22n) + 1288834974657);
-  if (age < -300000 || age > 7 * 86400000 || !looksLikeGiftText(oembedText)) return null;
-  renderedAttempts++;
-  const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true, channel: options.channel || 'chrome', timeout:15000 });
-  try {
-    const sourceUrl = `https://x.com/${handle}/status/${statusId}`;
-    const context = await browser.newContext({ locale:'ja-JP', serviceWorkers:'block' });
-    const hosts = new Set(['x.com','www.x.com','twitter.com','www.twitter.com','api.x.com','api.twitter.com',
-      'abs.twimg.com','abs-0.twimg.com','pbs.twimg.com','video.twimg.com','platform.twitter.com',
-      'cdn.syndication.twimg.com','syndication.twitter.com']);
-    await context.route('**/*', route => {
-      const url = new URL(route.request().url());
-      return url.protocol === 'https:' && hosts.has(url.hostname) ? route.continue() : route.abort();
-    });
-    const page = await context.newPage();
-    const response = await page.goto(sourceUrl, {waitUntil:'domcontentloaded',timeout:20000});
-    if (!response?.ok() || !officialStatusUrl(page.url(), handle, statusId)) return null;
-    const articles = page.locator('article');
-    await articles.first().waitFor({state:'visible',timeout:12000});
-    // Wait for hydration, not merely the initial loading shell or article header.
-    await page.locator('article [data-testid="tweetText"], article div[dir="auto"].whitespace-pre-wrap').first()
-      .waitFor({state:'visible',timeout:10000});
-    return extractFullOfficialPost(await page.content(), {handle,statusId,oembedText});
-  } finally { await browser.close(); }
+      || !/^\d{15,25}$/.test(String(statusId))) return null;
+  const prefix = String(oembedText || '').replace(/(?:…|\.{3})\s*$/, '').replace(/\s+/g, '');
+  if (prefix.length < 20) return null;
+  const rows = await Promise.all(['api.fxtwitter.com','api.vxtwitter.com'].map(async host => {
+    try {
+      const response = await fetchImpl('https://' + host + '/' + handle + '/status/' + statusId, {
+        redirect:'error', signal:AbortSignal.timeout(15000),
+        headers:{'User-Agent':USER_AGENT, Accept:'application/json'}
+      });
+      if (!response.ok) return null;
+      const body = await response.text();
+      if (body.length > 2_000_000) return null;
+      const data = JSON.parse(body);
+      if (host === 'api.fxtwitter.com' && data.code !== 200) return null;
+      const row = host === 'api.fxtwitter.com'
+        ? {id:data.tweet?.id, url:data.tweet?.url, author:data.tweet?.author?.screen_name, text:data.tweet?.text}
+        : {id:data.tweetID, url:data.tweetURL, author:data.user_screen_name, text:data.text};
+      if (String(row.id) !== statusId || String(row.author).toLowerCase() !== handle.toLowerCase()
+          || !officialStatusUrl(row.url,handle,statusId) || typeof row.text !== 'string') return null;
+      const text = row.text.replace(/\r\n?/g,'\n').trim();
+      if (!text || text.length > 12000 || /(?:…|\.{3})\s*$/.test(text)
+          || !text.replace(/\s+/g,'').startsWith(prefix)) return null;
+      return text;
+    } catch { return null; }
+  }));
+  return rows.every(Boolean) && rows[0] === rows[1] ? rows[0] : null;
+}
+function cachedPreviewFullText(fetchImpl, options) {
+  const key = options.handle.toLowerCase() + ':' + options.statusId;
+  if (!previewRequests.has(key)) {
+    if (previewRequests.size >= 8) return null;
+    previewRequests.set(key, fetchPreviewFullText(fetchImpl, options));
+  }
+  return previewRequests.get(key);
 }
 
 async function fetchText(fetchImpl, url) {
@@ -267,7 +277,7 @@ async function discoverFromSearch(fetchImpl, handle, provider = 'bing') {
 }
 
 export async function fetchOfficialPost(fetchImpl, handle, statusId, includeIncomplete = false, diagnostics,
-  renderFullText = process.env.GIFT_X_RENDER_FULL_TEXT === '1' ? renderOfficialPost : null) {
+  renderFullText = process.env.GIFT_X_PREVIEW_FULL_TEXT === '1' ? options => cachedPreviewFullText(fetchImpl, options) : null) {
   const sourceUrl = `https://x.com/${handle}/status/${statusId}`;
   const endpoint = new URL("https://publish.twitter.com/oembed");
   endpoint.searchParams.set("url", sourceUrl);
@@ -307,10 +317,10 @@ export async function fetchOfficialPost(fetchImpl, handle, statusId, includeInco
     if (text && incomplete && renderFullText) {
       try {
         const expanded = await renderFullText({handle,statusId,oembedText:text});
-        diagnostics?.push({source:'official-rendered-text',handle,statusId,ok:Boolean(expanded)});
+        diagnostics?.push({source:'preview-full-text',handle,statusId,ok:Boolean(expanded)});
         if (expanded) {text=expanded;incomplete=false;}
       } catch (error) {
-        diagnostics?.push({source:'official-rendered-text',handle,statusId,ok:false,error:String(error?.message||error).slice(0,240)});
+        diagnostics?.push({source:'preview-full-text',handle,statusId,ok:false,error:String(error?.message||error).slice(0,240)});
       }
     }
     if (!incomplete) text = normalizeOfficialGiftText(text);
@@ -634,4 +644,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 1;
   });
 }
-
