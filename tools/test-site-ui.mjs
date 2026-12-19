@@ -162,8 +162,8 @@ async function runScenario(width,height,label){
       card:Number.parseFloat(getComputedStyle(document.getElementById('placeCard')).borderTopLeftRadius)
     }));
     assert.ok(controls.date<=10&&controls.today<=10&&controls.card<=14,'refined square controls '+JSON.stringify(controls));
-    assert.equal(await page.locator('#today .compactCopy details').count(),1,'Discord copy accordion');
-    await page.locator('#today .compactCopy > details > summary').click();
+    assert.equal(await page.locator('#today .compactCopy details > summary').filter({hasText:'Discord用コピー'}).count(),1,'Discord copy accordion');
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     await page.locator('#copyBtn').click();
     await page.locator('#copyStatus').filter({hasText:'コピーしました'}).waitFor({state:'visible'});
     const discordCopy=await page.evaluate(()=>navigator.clipboard.readText());
@@ -194,7 +194,7 @@ async function runScenario(width,height,label){
       const fallback=await page.evaluate(async()=>{const d=E.targetDate.value,c=await drawShareImageCanvas(d,dayData(cycleDay(d)),weatherData(d),{withImages:false});return c.toDataURL('image/png').split(',')[1];});
       await writeFile(path.join(screenshots,'weekly-share-no-art.png'),Buffer.from(fallback,'base64'));
     }
-    await page.locator('#today .compactCopy > details > summary').click();
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     assert.equal(await page.locator('#tomorrowBtn').evaluate(el=>el.parentElement.contains(document.getElementById('shareTodayImageBtn'))),true,'share beside tomorrow');
 
     const overflow=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,view:window.innerWidth}));
@@ -447,7 +447,7 @@ test('Image sharing includes the canonical public URL without private route data
     await page.evaluate(()=>history.replaceState(null,'','?admin=1&pending=DO_NOT_SHARE&restoreId=DO_NOT_SHARE#weekly-import=DO_NOT_SHARE'));
     await page.locator('#shareTodayImageBtn').click();
     await page.waitForFunction(()=>window.sharedForTest.length===1);
-    await page.locator('#today .compactCopy > details > summary').click();
+    await page.locator('#today .compactCopy > details > summary').filter({hasText:'Discord用コピー'}).click();
     await page.locator('#shareImageBtn').click();
     await page.waitForFunction(()=>window.sharedForTest.length===2);
     const payloads=await page.evaluate(()=>window.sharedForTest);
