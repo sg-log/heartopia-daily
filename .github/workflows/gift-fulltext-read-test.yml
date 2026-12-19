@@ -1,0 +1,27 @@
+name: Gift full text read-only test
+on:
+  push:
+    branches: [fix/gift-fulltext-20261219]
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch the complete official announcement without registration or notifications
+        env:
+          GIFT_X_RENDER_FULL_TEXT: "1"
+        run: |
+          node --input-type=module <<'JS'
+          import {fetchOfficialPost} from './tools/gift-x-backup.mjs';
+          const diagnostics=[];
+          const post=await fetchOfficialPost(fetch,'Heartopia_JP','2134212145986297919',true,diagnostics);
+          console.log(JSON.stringify({post,diagnostics}));
+          if(!post || post.incomplete || !post.text.includes('HAPPYHOUR') || !post.text.includes('50000') || !post.text.includes('2027年2月1日')) throw Error('Full official text not confirmed');
+          JS

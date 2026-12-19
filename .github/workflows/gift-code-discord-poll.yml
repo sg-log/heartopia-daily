@@ -54,6 +54,7 @@ jobs:
           WEATHER_POST_KEY: ${{ secrets.WEATHER_POST_KEY }}
           WEATHER_DC_WEBHOOK_URL: ${{ secrets.WEATHER_DC_WEBHOOK_URL }}
           GIFT_X_FORCE: ${{ github.event_name == 'push' && '1' || '0' }}
+          GIFT_X_RENDER_FULL_TEXT: "1"
           GIFT_POLL_MODE: ${{ inputs.mode }}
         run: node tools/gift-x-backup.mjs
 
@@ -69,6 +70,7 @@ jobs:
           GIFT_URL_RECOVERY_FEEDBACK: ${{ vars.DISCORD_GIFT_URL_FEEDBACK || 'personal' }}
           WEATHER_DC_WEBHOOK_URL: ${{ secrets.WEATHER_DC_WEBHOOK_URL }}
           DISCORD_GIFT_URL_USER_IDS: ${{ vars.DISCORD_GIFT_URL_USER_IDS }}
+          GIFT_X_RENDER_FULL_TEXT: "1"
         run: node tools/gift-discord-url-recovery.mjs
 
       - name: Prepare private evidence capture
