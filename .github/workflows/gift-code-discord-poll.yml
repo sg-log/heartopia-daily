@@ -42,6 +42,7 @@ jobs:
         env:
           DISCORD_GIFT_BOT_TOKEN: ${{ secrets.DISCORD_GIFT_BOT_TOKEN }}
           WEATHER_POST_KEY: ${{ secrets.WEATHER_POST_KEY }}
+          WEATHER_DC_WEBHOOK_URL: ${{ secrets.WEATHER_DC_WEBHOOK_URL }}
           DISCORD_GIFT_CHANNEL_ID: ${{ inputs.channel_id }}
           GIFT_POLL_MODE: ${{ inputs.mode }}
         run: node tools/gift-discord-poll.mjs

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "parse5";
 import { extractAppsScriptUrl } from "./gift-discord-poll.mjs";
+import { verifiedGiftReviewWebhook } from './gift-private-notifications.mjs';
 
 const OFFICIAL_X_HANDLES = ["Heartopia_JP", "myheartopia"];
 // User-provided official links supplement search when a post is not indexed.
@@ -409,6 +410,7 @@ export async function notifyGiftReviews({ fetchImpl, webhookUrl, reviews, acknow
   if (!webhookUrl) return { notified: 0, pending: pending.length, warning: 'Personal review webhook is missing' };
   const url = new URL(webhookUrl);
   if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || !/^\/api\/webhooks\/\d+\//.test(url.pathname)) throw Error('Invalid personal review webhook');
+  if (!await verifiedGiftReviewWebhook(fetchImpl,webhookUrl)) throw Error('Personal gift review destination could not be verified');
   const content = ['🎁 未登録ギフトコードの確認待ち',
     '管理画面で内容を確認して承認してください。',
     ...pending.map(item => [

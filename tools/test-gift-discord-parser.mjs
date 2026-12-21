@@ -33,6 +33,17 @@ const context = {
 vm.createContext(context);
 vm.runInContext(source, context);
 
+test('official weekly gifts with double code fences and the :s epoch label parse without guessing',()=>{
+  const text='Freebies are ready:\n💫 Wishing star ×3\n🧰 Repair Kit ×3\n🌱 Growth Booster ×10\n🎁 Gift Code: ``q2r6k9n4a8m5``\nRedemption Deadline: <t:1801843140:s>';
+  const parsed=context.parseDiscordGiftAnnouncement_(text);
+  assert.equal(parsed.ok,true);assert.equal(parsed.code,'q2r6k9n4a8m5');
+  assert.equal(parsed.reward,'願い星×3\nRepair Kit×3\nGrowth Booster×10');
+  assert.equal(parsed.expiresAt,'2027-02-06T00:59');
+  assert.equal(context.parseDiscordGiftAnnouncement_(text.replace('``q2r6k9n4a8m5``','```q2r6k9n4a8m5```')).code,parsed.code);
+  assert.equal(context.parseDiscordGiftAnnouncement_(text+'\nGift Code: other123').ok,false);
+  assert.equal(context.parseDiscordGiftAnnouncement_(text.replace('``q2r6k9n4a8m5``','``q2r6k9n4a8m5 ``')).ok,false);
+});
+
 test('parses an explicit Japanese gift-content heading and multiline rewards', () => {
   const result=context.parseDiscordGiftAnnouncement_('🎁 ギフトコード：season2026\n🎃ギフトコード内容：\nかぼちゃの種×10\nツルツルオーク ×2\n良質木材 ×5\n良質肥料 ×10\n⏰ 有効期限：2026年12月01日 00:59（UTC+9）まで',{rewardNameMap:{}});
   assert.equal(result.ok,true);assert.equal(result.code,'season2026');

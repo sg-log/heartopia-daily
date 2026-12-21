@@ -527,7 +527,8 @@ test('private review delivery acknowledges only a successful webhook response', 
     acknowledge: async id => acknowledged.push(id) };
   await assert.rejects(notifyGiftReviews({ ...opts, fetchImpl: async () => new Response('', { status: 500 }) }));
   assert.deepEqual(acknowledged, []);
-  const result = await notifyGiftReviews({ ...opts, fetchImpl: async (_url, request) => {
+  const result = await notifyGiftReviews({ ...opts, fetchImpl: async (_url, request={}) => {
+    if(request.method!=='POST')return Response.json({guild_id:'622667034391609384',channel_id:'1549361251401072640'});
     payload = JSON.parse(request.body); return new Response(null, { status: 204 });
   }});
   assert.equal(result.notified, 1);
@@ -575,7 +576,7 @@ test('several new candidates produce one private digest instead of a burst', asy
   const ack = [];
   const result = await notifyGiftReviews({ webhookUrl: 'https://discord.com/api/webhooks/123456789012345678/test-token',
     reviews: [1, 2, 3, 4].map(n => ({ id: String(n), code: 'newcode' + n, reason: '確認待ち', listingUrls: ['https://heartopiaguide.com/codes/'] })),
-    fetchImpl: async () => { requests++; return new Response(null, { status: 204 }); }, acknowledge: async id => ack.push(id) });
+    fetchImpl: async (_url,options={}) => { if(options.method!=='POST')return Response.json({guild_id:'622667034391609384',channel_id:'1549361251401072640'}); requests++; return new Response(null, { status: 204 }); }, acknowledge: async id => ack.push(id) });
   assert.equal(requests, 1);
   assert.equal(result.messages, 1);
   assert.equal(result.notified, 3);

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { notifyGiftPollReviews } from './gift-private-notifications.mjs';
 
 const DISCORD_API_BASE = "https://discord.com/api/v10";
 const USER_AGENT = "heartopia-daily-gift-code-bot/1.0 (+https://github.com/sg-log/heartopia-daily)";
@@ -9,7 +10,7 @@ const USER_AGENT = "heartopia-daily-gift-code-bot/1.0 (+https://github.com/sg-lo
 // the collector's candidate gate identical to the deployed parser's formats.
 const giftParser = vm.createContext({});
 vm.runInContext(fs.readFileSync(new URL('../apps-script/gift-code-parser.gs', import.meta.url), 'utf8'), giftParser);
-const GIFT_HISTORY_REVISION = 'gift-formats-20261101';
+const GIFT_HISTORY_REVISION = 'gift-formats-20261221';
 
 export function compareSnowflakes(a, b) {
   const left = String(a || "").replace(/^0+/, "");
@@ -164,13 +165,20 @@ export async function runGiftDiscordPoll(options = {}) {
     throw new Error("Heartopia Daily gift ingest rejected the batch: " + String(apiResult?.error || "unknown error"));
   }
 
+  let reviewNotification;
+  try {
+    reviewNotification = await notifyGiftPollReviews({fetchImpl,webhookUrl:options.reviewWebhookUrl,
+      reviews:apiResult.reviewNotifications || [],guildId,channelId});
+  } catch { reviewNotification = {notified:0,warning:'Personal gift review delivery failed'}; }
+
   return {
     ok: true,
     mode: "poll",
     guildId,
     messageCount: messages.length,
     candidateCount: candidates.length,
-    ingest: apiResult
+    ingest: apiResult,
+    reviewNotification
   };
 }
 
@@ -179,6 +187,7 @@ async function main() {
     token: process.env.DISCORD_GIFT_BOT_TOKEN,
     channelId: process.env.DISCORD_GIFT_CHANNEL_ID,
     postKey: process.env.WEATHER_POST_KEY,
+    reviewWebhookUrl: process.env.WEATHER_DC_WEBHOOK_URL,
     mode: process.env.GIFT_POLL_MODE || "poll"
   });
   process.stdout.write(JSON.stringify(result) + "\n");
