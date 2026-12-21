@@ -465,6 +465,7 @@ function processDiscordGiftBatch_(body) {
   const config = {
     channelId: channelId,
     guildId: guildId,
+    reviewNotifications: [],
     sourceWebhookId: String(props.getProperty(DISCORD_GIFT_SOURCE_WEBHOOK_ID_PROPERTY) || "").trim()
   };
 
@@ -502,6 +503,7 @@ function processDiscordGiftBatch_(body) {
     historyRecovered: historyRecovered,
     receivedCandidates: messages.length,
     lastMessageId: cursor,
+    reviewNotifications: config.reviewNotifications,
     counts: counts
   };
 }
@@ -671,34 +673,12 @@ function discordGiftMessageUrl_(message, config) {
 }
 
 function notifyGiftCodeReview_(message, config, reason) {
-  const props = PropertiesService.getScriptProperties();
-  const webhookUrl = String(
-    props.getProperty(DISCORD_GIFT_REVIEW_WEBHOOK_URL_PROPERTY)
-    || props.getProperty(DISCORD_WEBHOOK_URL_PROPERTY)
-    || ""
-  ).trim();
-
   const sourceUrl = discordGiftMessageUrl_(message, config);
   const logText = "Gift code review required: " + String(reason || "不明") + (sourceUrl ? " " + sourceUrl : "");
   Logger.log(logText);
-  if (!webhookUrl) return;
-
-  try {
-    UrlFetchApp.fetch(webhookUrl, {
-      method: "post",
-      contentType: "application/json",
-      muteHttpExceptions: true,
-      payload: JSON.stringify({
-        content: [
-          "🎁 ギフトコード自動取得で確認が必要です。",
-          "理由：" + sanitizeDiscordText_(reason || "不明"),
-          sourceUrl ? "投稿：" + sanitizeDiscordUrl_(sourceUrl) : ""
-        ].filter(Boolean).join("\n"),
-        allowed_mentions: { parse: [] }
-      })
-    });
-  } catch (error) {
-    Logger.log("Gift code review notification failed: " + error.message);
+  // Never send operational notices through a gift announcement webhook.
+  // Return them to the authenticated collector, which verifies the private target.
+  if (Array.isArray(config.reviewNotifications) && config.reviewNotifications.length < 10 && sourceUrl) {
+    config.reviewNotifications.push({reason:String(reason || "不明").slice(0,240),sourceUrl:sourceUrl});
   }
 }
-

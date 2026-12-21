@@ -3,6 +3,35 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {notifyGiftPollReviews,PRIVATE_GIFT_GUILD,PRIVATE_GIFT_CHANNEL} from './gift-private-notifications.mjs';
+
+test('operational notices send only after checking the exact personal server and update channel',async()=>{
+  const webhookUrl='https://discord.com/api/webhooks/123456789012345678/test-token';
+  const sourceUrl='https://discord.com/channels/'+PRIVATE_GIFT_GUILD+'/1546082790540578917/200000000000000000';
+  for(const metadata of [null,{guild_id:'999999999999999999',channel_id:PRIVATE_GIFT_CHANNEL},
+    {guild_id:PRIVATE_GIFT_GUILD,channel_id:'999999999999999999'},
+    {guild_id:PRIVATE_GIFT_GUILD,channel_id:PRIVATE_GIFT_CHANNEL}]){
+    const posts=[];
+    const result=await notifyGiftPollReviews({webhookUrl,guildId:PRIVATE_GIFT_GUILD,channelId:'1546082790540578917',
+      reviews:[{reason:'Gift Codeを1件に確定できません @everyone',sourceUrl}],
+      fetchImpl:async(url,options={})=>{
+        assert.equal(url,webhookUrl);assert.equal(options.redirect,'error');assert.equal(options.headers?.Authorization,undefined);
+        if(options.method==='POST'){posts.push(JSON.parse(options.body));return new Response(null,{status:204});}
+        return metadata ? Response.json(metadata) : new Response('',{status:404});
+      }});
+    const valid=metadata?.guild_id===PRIVATE_GIFT_GUILD&&metadata?.channel_id===PRIVATE_GIFT_CHANNEL;
+    assert.equal(result.notified,valid?1:0);assert.equal(posts.length,valid?1:0);
+    if(valid){assert.deepEqual(posts[0].allowed_mentions.parse,[]);assert.equal(posts[0].flags,4);assert.ok(!posts[0].content.includes('@everyone'));}
+  }
+});
+
+test('missing private webhook and foreign source never fall back to any other destination',async()=>{
+  const reviews=[{reason:'error',sourceUrl:'https://discord.com/channels/'+PRIVATE_GIFT_GUILD+'/1546082790540578917/200000000000000000'}];
+  let calls=0;
+  const options={guildId:PRIVATE_GIFT_GUILD,channelId:'1546082790540578917',reviews,fetchImpl:async()=>{calls++;throw Error('must not call');}};
+  assert.equal((await notifyGiftPollReviews(options)).notified,0);assert.equal(calls,0);
+  assert.equal((await notifyGiftPollReviews({...options,reviews:[{reason:'error',sourceUrl:'https://discord.com/channels/other/123/456'}]})).notified,0);
+});
 
 import {
   compactDiscordMessage,

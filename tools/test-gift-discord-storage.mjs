@@ -142,6 +142,22 @@ function makeHarness(initialRows = []) {
   return { context, properties, rows, events, reviewRows };
 }
 
+test('malformed gifts never send through GAS webhooks, even if both legacy destinations point to a friend server',()=>{
+  const h=makeHarness();
+  h.properties.set('DISCORD_GIFT_LAST_MESSAGE_ID','100000000000000000');
+  h.properties.set('DISCORD_WEBHOOK_URL','https://discord.com/api/webhooks/123456789012345678/friend');
+  h.properties.set('DISCORD_GIFT_REVIEW_WEBHOOK_URL','https://discord.com/api/webhooks/223456789012345678/friend');
+  const batch={channelId:'1546082790540578917',guildId:'622667034391609384',latestMessageId:'200000000000000000',
+    messages:[{id:'200000000000000000',webhook_id:'323456789012345678',content:'Gift Code: ???\nRewards: Dye ×2'}]};
+  const result=h.context.processDiscordGiftBatch_(batch);
+  assert.equal(result.counts.review,1);
+  assert.equal(result.reviewNotifications.length,1);
+  assert.match(result.reviewNotifications[0].reason,/Gift Code/);
+  assert.deepEqual(h.events.reviewFetches,[]);
+  assert.deepEqual(h.events.notifications,[]);
+  assert.equal(h.context.processDiscordGiftBatch_(batch).reviewNotifications.length,0);
+});
+
 function candidate(overrides = {}) {
   return {
     code: "r8a4k6p5q3m1",

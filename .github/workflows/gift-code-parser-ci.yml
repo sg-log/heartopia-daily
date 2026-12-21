@@ -9,6 +9,7 @@ on:
       - "tools/test-gift-discord-storage.mjs"
       - "tools/test-gift-discord-poll.mjs"
       - "tools/gift-discord-poll.mjs"
+      - "tools/gift-private-notifications.mjs"
       - "tools/gift-x-backup.mjs"
       - "tools/test-gift-x-backup.mjs"
       - "tools/gift-invitation-fixture.json"
