@@ -7,6 +7,7 @@ function normalizeGiftAnnouncementText_(text) {
     .replace(/~~/g, "")
     .replace(/ギフト\s*コード\s*内容\s*[:：]/g, "Rewards:")
     .replace(/ギフト\s*コード\s*[:：]/gi, "Gift Code:")
+    .replace(/(Gift\s*Code\s*:\s*)(`{2,3})([A-Za-z0-9][A-Za-z0-9_-]{5,99})\2(?=\s|$)/ig, "$1$3")
     .replace(/(?:報酬内容|報酬)\s*[:：]/g, "Rewards:")
     .replace(/(?:交換期限|受取期限|有効期限)\s*[:：]/g, "Redemption Deadline:")
     .replace(/Rewards?\s+includes?\s*:/ig, "Rewards:")
@@ -183,7 +184,8 @@ function parseDiscordGiftDeadline_(value) {
   const text = String(value || "").normalize("NFKC").trim();
   if (!text) return "";
 
-  const discordTimestamp = text.match(/<t:(\d{9,12})(?::[tTdDfFR])?>/);
+  // The official weekly announcement also uses :s; the epoch remains explicit.
+  const discordTimestamp = text.match(/<t:(\d{9,12})(?::[tTdDfFRs])?>/);
   if (discordTimestamp) {
     const seconds = Number(discordTimestamp[1]);
     if (!Number.isFinite(seconds)) return "";

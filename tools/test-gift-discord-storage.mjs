@@ -158,6 +158,20 @@ test('malformed gifts never send through GAS webhooks, even if both legacy desti
   assert.equal(h.context.processDiscordGiftBatch_(batch).reviewNotifications.length,0);
 });
 
+test('the format revision silently recovers the missed official weekly code without replaying friend notices',()=>{
+  const h=makeHarness();
+  h.properties.set('DISCORD_GIFT_LAST_MESSAGE_ID','300000000000000000');
+  h.properties.set('DISCORD_GIFT_HISTORY_REVISION','gift-formats-20261101');
+  const batch={channelId:'1546082790540578917',guildId:'622667034391609384',latestMessageId:'300000000000000000',
+    historyRevision:'gift-formats-20261221',messages:[{id:'200000000000000000',webhook_id:'323456789012345678',
+      content:'Wishing star ×3\nRepair Kit ×3\nGrowth Booster ×10\nGift Code: ``q2r6k9n4a8m5``\nRedemption Deadline: <t:1801843140:s>'}]};
+  const first=h.context.processDiscordGiftBatch_(batch);
+  assert.equal(first.historyRecovered,1);assert.equal(first.reviewNotifications.length,0);
+  assert.equal(h.rows[1][1],'q2r6k9n4a8m5');assert.equal(h.rows[1][3],'2027-02-06T00:59');
+  assert.deepEqual(h.events.notifications,[]);assert.deepEqual(h.events.reviewFetches,[]);
+  assert.equal(h.context.processDiscordGiftBatch_(batch).counts.created,0);
+});
+
 function candidate(overrides = {}) {
   return {
     code: "r8a4k6p5q3m1",
