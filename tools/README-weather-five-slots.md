@@ -14,6 +14,8 @@ Deploy this module together with the updated API, scheduler, and history module 
 
 Authenticated actions: `initializeWeatherFiveSlots`, `getWeatherFiveSlotsStatus`, `refreshWeatherFiveSlots`. Initialization rolls back the configuration if initial retrieval, comparison, or private history fails. A source's schema or year must be reviewed before updating the confirmed year.
 
+The December 2026 source no longer includes `cp.y`. For this schema only, the parser requires one exact `<b id="yr">2026</b>` calendar heading (additional attributes are allowed). Missing, ambiguous, malformed or conflicting years fail closed. An explicit JSON year remains authoritative and cannot be overridden by page text. The configured year remains 2026; this compatibility fix does not authorize 2027 or change the eight-day cache, comparison, schedule, weekly weather or notification destinations.
+
 The setup workflow verifies the default public projection and the private comparison status without logging private details. `five-slot-forecast` history is append-only and independent of hourly and SNS records. At 00:00, 06:00, 12:00 and 18:00 JST the browser advances the window and requests the updated projection from our server cache. While offline or during a staged rollout, it uses only matching dated positions from its saved response and shows a dash for each missing position.
 
 Validation: `node --test tools/test-weather-five-slots.mjs tools/test-weather-calendar.mjs tools/test-weather-history.mjs tools/test-weather-calendar-crosscheck.mjs tools/test-weather-calendar-browser.mjs tools/test-weather-apps-script-scheduler.mjs`.
