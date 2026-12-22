@@ -21,7 +21,16 @@ function fiveParse_(html,firstDate,year,checkedAt) {
   const match=re.exec(html);
   if(!match||re.exec(html))throw Error('Forecast JSON is missing or ambiguous');
   const p=JSON.parse(match[1]);
-  if(p.y!==year||year!==2026||firstDate.slice(0,4)!==String(year)||!Array.isArray(p.cal)||p.cal.length!==366||!p.wd||!p.wnt)throw Error('Unconfirmed forecast schema or year');
+  let sourceYear=p.y;
+  if(!Object.prototype.hasOwnProperty.call(p,'y')){
+    // The yearless payload still has a dated calendar heading. Require one exact
+    // heading; unrelated years in page copy must never authorize a forecast.
+    const yearRe=/<b\b(?=[^>]*\sid=["']yr["'])[^>]*>([\s\S]*?)<\/b\s*>/gi;
+    const heading=yearRe.exec(html);
+    if(!heading||yearRe.exec(html)||!/^\s*\d{4}\s*$/.test(heading[1]))throw Error('Unconfirmed forecast schema or year');
+    sourceYear=Number(heading[1].trim());
+  }
+  if(sourceYear!==year||year!==2026||firstDate.slice(0,4)!==String(year)||!Array.isArray(p.cal)||p.cal.length!==366||!p.wd||!p.wnt)throw Error('Unconfirmed forecast schema or year');
   calendarDate_(firstDate);
   const byDay={};
   p.cal.forEach(function(row){

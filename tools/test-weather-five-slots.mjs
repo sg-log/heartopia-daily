@@ -28,6 +28,35 @@ test('extracts game six-hour summaries, preserving meteor events and avoiding ho
   assert.deepEqual(plain(s.c.fivePoints_(p,'2026-10-22T11:49:00Z')).map(x=>x.category),['clear','clear','meteor','clear','rain']);
   assert.equal(s.c.remoteRan,undefined);assert.equal(p.days.length,8);
 });
+
+test('yearless source requires its unique calendar year heading and preserves dated forecasts',()=>{
+  const s=setup(),p=fixture();delete p.y;
+  const heading='<b id="yr" aria-live="polite" data-astro-cid-example>2026</b>';
+  const parse=page=>s.c.fiveParse_(page,'2026-10-22',2026,'2026-10-22T11:00:00Z');
+  assert.deepEqual(plain(parse(heading+html(p))),plain(parse(html(fixture()))));
+  for(const prefix of ['', '<p>2026</p>', '<b id="annual-year">2026</b>', '<b data-id="yr">2026</b>',
+    '<b id="yr">2027</b>', '<b id="yr">2026 extra</b>', heading+heading]){
+    assert.throws(()=>parse(prefix+html(p)),/year/);
+  }
+  for(const y of [2027,null,'2026']){
+    assert.throws(()=>parse(heading+html({...p,y})),/year/,'a heading cannot override an explicit invalid year');
+  }
+  p.cal[0][3].pop();assert.throws(()=>parse(heading+html(p)),/Incomplete/);
+});
+
+test('yearless refresh recovers automatic updates while invalid headings preserve the saved cache',()=>{
+  const s=setup();s.enable();
+  const p=fixture();delete p.y;
+  s.response('<b id="yr">2026</b>'+html(p));
+  assert.equal(s.c.fiveRefresh_().status,'updated');
+  const before=s.props.get('WEATHER_FIVE_CACHE');
+  s.now('2026-10-22T13:00:00Z');s.response('<p>2026</p>'+html(p));
+  assert.throws(()=>s.c.fiveRefresh_(),/year/);
+  assert.equal(s.props.get('WEATHER_FIVE_CACHE'),before);
+  s.response('<b id="yr">2026</b>'+html(p));
+  assert.equal(s.c.fiveRefresh_().status,'updated');
+  assert.notEqual(s.props.get('WEATHER_FIVE_CACHE'),before);
+});
 test('five complete facts stay available in the morning, late evening and after midnight until the 06:00 reset',()=>{
   const s=setup();s.enable();s.c.fiveRefresh_();
   for(const time of ['2026-10-22T00:01:00Z','2026-10-22T14:59:00Z','2026-10-22T15:01:00Z','2026-10-22T20:59:00Z']){
