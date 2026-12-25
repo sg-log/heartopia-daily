@@ -5390,12 +5390,11 @@ function renderToday(){
 }
 
 function renderWeather(date, w){
-  const weeklyCredit = `<p class="weatherAttribution">週間天気：Tidebell（自動取得元）</p>`;
   if(globalThis.HeartopiaCalendar?.active() && date === dateValue(gameToday())){
     E.weatherResult.innerHTML = `${HeartopiaCalendar.slotsHtml()}
       ${focusWeatherHtml(w, date)}
       ${weeklyRowsHtml(w || {weeks:{}}, date, "compactWeatherWeek")}
-      ${HeartopiaCalendar.creditHtml()}${weeklyCredit}`;
+      ${HeartopiaCalendar.creditHtml()}`;
     return;
   }
   if(!w){
@@ -5405,7 +5404,7 @@ function renderWeather(date, w){
   E.weatherResult.innerHTML = `
     <div class="weatherNow">${weatherSlotRowsHtml(w)}</div>
     ${focusWeatherHtml(w, date)}
-    ${weeklyRowsHtml(w, date, "compactWeatherWeek")}${weeklyCredit}
+    ${weeklyRowsHtml(w, date, "compactWeatherWeek")}
   `;
 }
 
