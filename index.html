@@ -535,10 +535,6 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
 #about dt{font-weight:700;color:var(--heading)}
 #about dd{margin:0}
 #about dd+dt{margin-top:10px}
-#about.active{grid-template-rows:auto 1fr;min-height:calc(100svh - 138px);row-gap:clamp(44px,7vh,80px)}
-#about .adminFooterLink{align-self:end;margin:0;text-align:right}
-.adminFooterLink a{display:inline-block;padding:6px 4px;font-size:12px;color:var(--muted);font-weight:400;text-decoration:none}
-.adminFooterLink a:hover{color:var(--accent2)}
 #admin.adminLocked .adminShell{display:none}
 #admin:not(.adminLocked) .adminGate{display:none}
 .adminGateBox{max-width:460px}
@@ -1445,7 +1441,7 @@ button.secondary,button.danger{border-radius:9px}
           <dt>天気予報</dt>
           <dd>今日の時間別予報と、明日から7日間の天気を確認できます。雨・雪・虹・流星群の日は「注目天気」にも表示されます。</dd>
           <dt>今日の採取場所</dt>
-          <dd>無垢な蛍石とツルツルオークの採取場所を、過去の記録から予想しています。朝6時に日付が切り替わり、別の日も選べます。</dd>
+          <dd>無垢な蛍石とツルツルオークの採取場所を、過去の記録から予想しています。朝6時に日付が切り替わり、別の日も選べます。Discord用のテキストをコピーしたり、採取場所を画像で共有したりできます。</dd>
           <dt>Discord Bot</dt>
           <dd>サーバーにBotを追加すると、毎日の採取場所や新着ギフトコードの通知を受け取れます。通知はそれぞれオン・オフを選べます。</dd>
         </dl>
@@ -1457,7 +1453,6 @@ button.secondary,button.danger{border-radius:9px}
         <p>持っているパズルをキャラクター別に登録できます（最大5キャラ）。「未所持のみ表示」で、まだ集めていないパズルを絞り込めます。</p>
       </div>
     </div>
-    <footer class="adminFooterLink"><a href="?admin=1">管理画面</a></footer>
   </section>
 
   <section id="admin" class="panel">
