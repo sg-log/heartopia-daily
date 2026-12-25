@@ -520,14 +520,15 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
   border-radius:0;
   background:transparent;
   color:#625b53;
-  font-size:12px;
+  font-size:13px;
   font-weight:500;
   line-height:1.7;
   text-align:left;
   position:relative;
   overflow-wrap:anywhere;
 }
-.siteNotice::before{content:"";position:absolute;top:9px;left:2px;width:5px;height:5px;border-radius:50%;background:#c46721}
+.siteNotice::before{content:"";position:absolute;top:9px;left:2px;width:7px;height:7px;border-radius:50%;background:#c46721}
+.siteNotice strong{font-weight:600}
 .siteNotice[hidden]{display:none!important}
 .siteNoticeDate{color:#766e65;font-size:11px;font-weight:500;margin-right:10px}
 #about h3{color:var(--accent2);font-size:16px;border-top:1px solid var(--line);padding-top:14px}
@@ -5061,8 +5062,8 @@ function fillGiftForm(item){
   E.giftMemoInput.value = item.memo;
   E.giftStatusInput.value = item.status;
 }
-function displayNoticeText(text){
-  return text.replace(/^(新しいギフトコードを追加しました。|ギフトコードを更新しました。)上の「ギフコ」から確認できます。$/, "$1「ギフトコード」タブからチェックしてね。");
+function noticeBodyHtml(text){
+  return esc(text).replace(/^(新しいギフトコードを追加しました。|ギフトコードを更新しました。)上の「ギフコ」から確認できます。$/, "<strong>$1</strong>「ギフトコード」タブからチェックしてね。");
 }
 function normalizeSiteNotice(item){
   return {
@@ -5087,7 +5088,7 @@ function renderSiteNotice(){
   }
   const date = noticeDateText(siteNotice.noticeDate);
   E.siteNotice.hidden = false;
-  E.siteNotice.innerHTML = `${date ? `<span class="siteNoticeDate">${esc(date)}</span>` : ""}<span>${esc(displayNoticeText(siteNotice.noticeText))}</span>`;
+  E.siteNotice.innerHTML = `${date ? `<span class="siteNoticeDate">${esc(date)}</span>` : ""}<span>${noticeBodyHtml(siteNotice.noticeText)}</span>`;
 }
 function fillNoticeForm(){
   if(E.noticeDateInput) E.noticeDateInput.value = siteNotice.noticeDate || dateValue(gameToday());
