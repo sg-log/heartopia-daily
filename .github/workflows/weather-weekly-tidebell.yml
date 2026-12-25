@@ -24,8 +24,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      WEEKLY_AUTO_WRITE: ${{ vars.HEARTOPIA_WEEKLY_AUTO_WRITE }}
-      WEEKLY_SOURCE_PERMISSION: ${{ vars.HEARTOPIA_WEEKLY_TIDEBELL_PERMISSION }}
+      # The site owner approved the weekly-only scheduled write. Explicit disabled is the kill switch.
+      WEEKLY_AUTO_WRITE: ${{ vars.HEARTOPIA_WEEKLY_AUTO_WRITE == 'disabled' && 'disabled' || 'enabled' }}
+      WEEKLY_SOURCE_POLICY: public-facts-reviewed
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,34 +35,10 @@ jobs:
       - name: Weekly regression tests
         run: node --test tools/test-weekly-chat-bridge.mjs tools/test-weekly-tidebell-auto.mjs
       - name: Compare live forecast without saving
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main' || vars.HEARTOPIA_WEEKLY_AUTO_WRITE != 'enabled' || vars.HEARTOPIA_WEEKLY_TIDEBELL_PERMISSION != 'confirmed'
+        if: github.event_name != 'schedule' || github.ref != 'refs/heads/main' || vars.HEARTOPIA_WEEKLY_AUTO_WRITE == 'disabled'
         run: node tools/weekly-tidebell-auto.mjs --preview
       - name: Save missing weekly forecasts only
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.HEARTOPIA_WEEKLY_AUTO_WRITE == 'enabled' && vars.HEARTOPIA_WEEKLY_TIDEBELL_PERMISSION == 'confirmed'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'schedule' && vars.HEARTOPIA_WEEKLY_AUTO_WRITE != 'disabled'
         env:
           WEATHER_ADMIN_KEY: ${{ secrets.WEATHER_ADMIN_KEY }}
-          WEEKLY_AUTO_REPORT_PATH: ${{ runner.temp }}/weekly-tidebell-report.json
         run: node tools/weekly-tidebell-auto.mjs --apply
-      - name: Notify personal weather destination on automatic exception
-        if: failure() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.HEARTOPIA_WEEKLY_AUTO_WRITE == 'enabled' && vars.HEARTOPIA_WEEKLY_TIDEBELL_PERMISSION == 'confirmed'
-        env:
-          WEEKLY_WEATHER_PRIVATE_WEBHOOK: ${{ secrets.WEEKLY_WEATHER_PRIVATE_WEBHOOK }}
-          WEEKLY_AUTO_REPORT_PATH: ${{ runner.temp }}/weekly-tidebell-report.json
-        run: |
-          node --input-type=module <<'JS'
-          import fs from 'node:fs/promises';
-          const webhook=process.env.WEEKLY_WEATHER_PRIVATE_WEBHOOK||'';
-          if(!/^https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(webhook)){
-            console.log('Dedicated personal weather webhook not configured; no Discord message sent.');
-            process.exit(0);
-          }
-          let report;try{report=JSON.parse(await fs.readFile(process.env.WEEKLY_AUTO_REPORT_PATH,'utf8'));}catch{}
-          const lines=(report?.days||[]).filter(d=>['conflict','held'].includes(d.status)).map(d=>d.date+': HP「'+(d.current.join('・')||'未登録')+'」／取得候補「'+(d.candidate.join('・')||'判定保留')+'」 '+d.status);
-          const link='https://github.com/sg-log/heartopia-daily/actions/runs/'+process.env.GITHUB_RUN_ID;
-          const content=['⚠️ 週間天気の自動更新に確認が必要です。',report?.status||'取得または処理に失敗',...lines,link].join('\n').slice(0,1900);
-          for(let attempt=0;attempt<3;attempt++){
-            try{const res=await fetch(webhook,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(10000)});if(res.ok){console.log('Personal weather notification sent.');process.exit(0);}}catch{}
-            if(attempt<2)await new Promise(r=>setTimeout(r,2500*(attempt+1)));
-          }
-          console.error('Personal weather notification could not be delivered.');process.exitCode=1;
-          JS
