@@ -1,4 +1,4 @@
-/* Basic consent: Google is not contacted until the visitor opts in. */
+/* GA4 requires opt-in. Aggregate counters honor stored exclusions. */
 (function () {
   'use strict';
   const ID = 'G-6N7VWBC1C1';
@@ -7,11 +7,12 @@
   const EXCLUDED = 'heartopiaAccessExcluded.v1';
   const DISABLE = 'ga-disable-' + ID;
   let started = false;
-  let settingsOpen = false;
+
   function read(key) {
     try { return localStorage.getItem(key); } catch (_) { return null; }
   }
   function isExcluded() {
+    if (read(CONSENT) === 'denied' || privacySignal()) return true;
     const u = new URL(location.href);
     if (u.origin !== 'https://sg-log.github.io' ||
         !['/heartopia-daily/', '/heartopia-daily/index.html', '/heartopia-daily/codes.html'].includes(u.pathname)) return true;
@@ -85,9 +86,16 @@
   const HISTORY = 'heartopiaUsageDays.v1';
   const events = ['botGuide','botAdd','discordCopy','imageShare','codesView','codeCopy','puzzles'];
   let viewedCodes = false;
+  function privacySignal() {
+    return navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';
+  }
+  function siteEnabled() {
+    const value = read(CONSENT);
+    // Respect the previous Google-only choice and all explicit refusals.
+    return value === null || value === 'site' || (value === 'granted' && read(USAGE) === 'yes');
+  }
   function enabled() {
-    return !isExcluded() && ['site','granted'].includes(read(CONSENT)) &&
-      read(USAGE) === 'yes' && !!navigator.locks?.request &&
+    return !isExcluded() && siteEnabled() && !!navigator.locks?.request &&
       typeof WEATHER_API_URL === 'string' && !!WEATHER_API_URL;
   }
   function postUsage(payload) {
@@ -138,16 +146,19 @@
     visit();
   }
   function render() {
-    document.querySelectorAll('[data-analytics-settings]').forEach(box => {
-      const value = read(CONSENT);
-      box.querySelector('[data-analytics-status]').textContent =
-        isExcluded() && !location.pathname.endsWith('/privacy.html') ? 'この画面・端末は計測対象外です。' :
-        value === 'site' ? 'サイト内集計のみ許可しています。' :
-        value === 'granted' ? (read(USAGE)==='yes' ? 'サイト内集計とGoogleの計測を許可しています。' : 'Googleの計測のみ許可しています。') : value === 'denied' ? '利用状況の計測：許可していません。' :
-        '再訪日数やボタンの利用回数をサイト改善のために集計してもいいですか？';
-      box.querySelector('[data-analytics-choices]').hidden = !!value && !settingsOpen && !box.hasAttribute('data-analytics-always-open');
-      box.querySelector('[data-analytics-change]').hidden = !value || settingsOpen || box.hasAttribute('data-analytics-always-open');
-    });
+    const status = document.querySelector('[data-analytics-status]');
+    if (!status) return;
+    const value = read(CONSENT);
+    const blocked = privacySignal() || read(EXCLUDED) === '1';
+    let message = blocked ? 'このブラウザーは端末設定により集計対象外です。' :
+      value === 'denied' ? 'このブラウザーの集計は停止中です。' :
+      value === 'granted' ? (siteEnabled() ? 'サイト内集計とGoogle解析が有効です。' : '従来のアクセスカウンターとGoogle解析が有効です。') :
+      'サイト内集計のみ有効です。Google解析はオフです。';
+    try { localStorage.getItem(CONSENT); } catch (_) { message = '保存領域が使えないため、計測しません。'; }
+    status.textContent = message;
+    document.querySelector('[data-analytics-deny]').hidden = value === 'denied';
+    document.querySelector('[data-site-only]').hidden = value !== 'denied' && value !== 'granted';
+    document.querySelector('[data-analytics-allow]').hidden = value === 'granted' || value === 'denied' || blocked;
   }
   function setConsent(value) {
     try {
@@ -159,7 +170,6 @@
       document.querySelectorAll('[data-analytics-status]').forEach(el => { el.textContent = '設定を保存できないため、計測しません。'; });
       stop(); return;
     }
-    settingsOpen = false;
     if (value !== 'denied') visit();
     if (value === 'granted') start(); else stop();
     render();
@@ -171,7 +181,6 @@
   function init() {
     document.querySelectorAll('[data-analytics-allow]').forEach(el => el.addEventListener('click', () => setConsent('granted')));
     document.querySelectorAll('[data-analytics-deny]').forEach(el => el.addEventListener('click', () => setConsent('denied')));
-    document.querySelectorAll('[data-analytics-change]').forEach(el => el.addEventListener('click', () => { settingsOpen = true; render(); }));
     document.querySelectorAll('[data-site-only]').forEach(el => el.addEventListener('click', () => setConsent('site')));
     render(); start(); initUsage();
   }
@@ -183,7 +192,7 @@
     if (![CONSENT, EXCLUDED, USAGE].includes(event.key) && event.key !== null) return;
     if (read(CONSENT) !== 'granted' || isExcluded()) { stop(); if (started) location.reload(); } else start();
     render();
-    if (event.key === USAGE) visit();
+    if (event.key === USAGE && event.newValue === "yes") visit();
   });
   window.addEventListener('hashchange', () => {
     if (isExcluded()) { stop(); if (started) location.reload(); }

@@ -1194,7 +1194,7 @@ button.secondary,button.danger{border-radius:9px}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="AjKCfy55CZOxQcE-bZKSmUNJSynsaw1nAAnpoph_VYQ">
 <link rel="stylesheet" href="assets/site-privacy.css?v=20261027">
-<script src="assets/site-analytics.js?v=20261225-usage1"></script>
+<script src="assets/site-analytics.js?v=20261225-usage2"></script>
 </head>
 <body>
 <header class="siteHeader"><div class="siteHeaderRow">
@@ -1797,13 +1797,13 @@ button.secondary,button.danger{border-radius:9px}
           </div>
           <div class="card s12">
             <h2>アクセス</h2>
-            <p class="small">日ごとのブラウザー数の目安です。同じブラウザーは1日1回まで集計します。下の詳細集計とは対象が異なります。</p>
+            <p class="small">日ごとのブラウザー数の目安です。同じブラウザーは1日1回まで集計します。下の詳細集計と対象が異なる場合があります。</p>
             <div id="accessStats" class="accessStats"></div>
             <div class="accessChartWrap">
               <div id="accessChart" class="accessChart"></div>
             </div>
             <h3>再訪と機能の利用</h3>
-            <p class="small">サイト内集計を許可したブラウザーのみ。端末の変更や保存データの削除で別のブラウザーとして数えます。</p>
+            <p class="small">サイト内集計の対象ブラウザーのみ。端末の変更や保存データの削除で別のブラウザーとして数えます。</p>
             <label>集計期間<select id="usagePeriod"><option value="7">直近7日</option><option value="28">直近28日</option></select></label>
             <div id="usageReport" aria-live="polite"></div>
             <label class="accessExclude">
@@ -7528,12 +7528,7 @@ HeartopiaCalendar.start({apiUrl:WEATHER_API_URL,post:apiPost,adminKey:adminKeyVa
   renderShareImagePreview(date,data,weather);
 }});
 </script>
-<section class="privacyTools" data-analytics-settings aria-label="利用状況の計測設定">
-<p><a href="privacy.html">プライバシー・計測について</a></p>
-<p data-analytics-status role="status">利用状況の計測は、許可するまで開始しません。</p>
-<div data-analytics-choices><button type="button" data-site-only>サイト内集計のみ</button><button type="button" data-analytics-allow>Google解析も許可</button><button type="button" data-analytics-deny>許可しない</button></div>
-<button type="button" data-analytics-change hidden>計測設定を変更</button>
-</section>
+<footer class="privacyTools"><a href="privacy.html">プライバシー・集計設定</a></footer>
 </body>
 </html>
 
