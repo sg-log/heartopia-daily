@@ -535,9 +535,9 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
 #about dt{font-weight:700;color:var(--heading)}
 #about dd{margin:0}
 #about dd+dt{margin-top:10px}
-#about .adminFooterLink{margin-top:14px}
-.adminFooterLink{margin-top:12px;text-align:right}
-.adminFooterLink a{font-size:12px;color:var(--muted);font-weight:800;text-decoration:none}
+#about.active{grid-template-rows:auto 1fr;min-height:calc(100svh - 138px);row-gap:clamp(44px,7vh,80px)}
+#about .adminFooterLink{align-self:end;margin:0;text-align:right}
+.adminFooterLink a{display:inline-block;padding:6px 4px;font-size:12px;color:var(--muted);font-weight:400;text-decoration:none}
 .adminFooterLink a:hover{color:var(--accent2)}
 #admin.adminLocked .adminShell{display:none}
 #admin:not(.adminLocked) .adminGate{display:none}
@@ -1455,10 +1455,9 @@ button.secondary,button.danger{border-radius:9px}
 
         <h3>パズルメモ</h3>
         <p>持っているパズルをキャラクター別に登録できます（最大5キャラ）。「未所持のみ表示」で、まだ集めていないパズルを絞り込めます。</p>
-
-        <p class="adminFooterLink"><a href="?admin=1">管理画面</a></p>
       </div>
     </div>
+    <footer class="adminFooterLink"><a href="?admin=1">管理画面</a></footer>
   </section>
 
   <section id="admin" class="panel">
