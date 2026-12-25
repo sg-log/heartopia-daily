@@ -530,6 +530,12 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
 .siteNotice::before{content:"";position:absolute;top:9px;left:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .siteNotice[hidden]{display:none!important}
 .siteNoticeDate{color:#908980;font-size:11px;font-weight:500;margin-right:10px}
+#about h3{color:var(--accent2);font-size:16px;border-top:1px solid var(--line);padding-top:14px}
+#about p,#about dl{margin:0;font-size:14px;line-height:1.8}
+#about dt{font-weight:700;color:var(--heading)}
+#about dd{margin:0}
+#about dd+dt{margin-top:10px}
+#about .adminFooterLink{margin-top:14px}
 .adminFooterLink{margin-top:12px;text-align:right}
 .adminFooterLink a{font-size:12px;color:var(--muted);font-weight:800;text-decoration:none}
 .adminFooterLink a:hover{color:var(--accent2)}
@@ -1432,43 +1438,25 @@ button.secondary,button.danger{border-radius:9px}
     <div class="grid">
       <div class="card s12">
         <h2>このサイトについて</h2>
-        <p>
-          Heartopia Dailyは、ハートピアスローライフの今日の天気・週間天気と、
-          無垢な蛍石・ツルツルオークの採取場所を確認できる非公式メモサイトです。
-        </p>
-        <h3>今日の天気・週間天気の見方</h3>
-        <p>
-          TOPの「今日の天気」では当日の時間別予報と、翌日から7日後までの週間予報を確認できます。
-          週間天気はゲーム内予報を確認して登録した分を表示します。
-          週間予報の「—」は、その日の登録データがないことを示します。
-        </p>
-        <h3>無垢な蛍石・ツルツルオークの採取場所</h3>
-        <p>
-          「今日の採取場所」では無垢な蛍石とツルツルオークの場所を表示します。
-          日付を選ぶか「今日」「明日」を押すと、選んだ日の採取場所を確認できます。
-          採取場所は過去の観測データをもとにした非公式の予想です。
-          ゲーム内の日付切替は朝6時として計算しています。
-        </p>
-        <div class="notice">
-          個人が作成した非公式サイトです。ゲーム運営および関連サービスとは関係ありません。
-        </div>
+        <p>Heartopia Dailyは、ハートピアスローライフの毎日のプレイに役立つ情報とツールをまとめた、個人運営の非公式サイトです。</p>
+
+        <h3>今日の情報</h3>
+        <dl>
+          <dt>天気予報</dt>
+          <dd>今日の時間別予報と、明日から7日間の天気を確認できます。雨・雪・虹・流星群の日は「注目天気」にも表示されます。</dd>
+          <dt>今日の採取場所</dt>
+          <dd>無垢な蛍石とツルツルオークの採取場所を、過去の記録から予想しています。朝6時に日付が切り替わり、別の日も選べます。</dd>
+          <dt>Discord Bot</dt>
+          <dd>サーバーにBotを追加すると、毎日の採取場所や新着ギフトコードの通知を受け取れます。通知はそれぞれオン・オフを選べます。</dd>
+        </dl>
+
+        <h3>ギフトコード</h3>
+        <p>使えるコードと報酬、有効期限を一覧で確認できます。コードをコピーすると受取済みになり、タップで未受取に戻せます。</p>
+
+        <h3>パズルメモ</h3>
+        <p>持っているパズルをキャラクター別に登録できます（最大5キャラ）。「未所持のみ表示」で、まだ集めていないパズルを絞り込めます。</p>
+
         <p class="adminFooterLink"><a href="?admin=1">管理画面</a></p>
-      </div>
-
-      <div class="card s6">
-        <h2>いま入っているデータ</h2>
-        <p>
-          2026-02-18 から 2026-06-25 までの観測ログ128件を登録済みです。
-          50日周期として矛盾がないことを確認しています。
-        </p>
-      </div>
-
-      <div class="card s6">
-        <h2>注意</h2>
-        <p>
-          当日の情報を確認できる非公式の個人運営サイトです。
-          ゲーム内の表示と異なる場合は、ゲーム内の情報を優先してください。
-        </p>
       </div>
     </div>
   </section>
