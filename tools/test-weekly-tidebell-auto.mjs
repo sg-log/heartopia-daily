@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {gameDate,sourceWeek,classifyDay,plan,execute,compareHistory} from './weekly-tidebell-auto.mjs';
+import {gameDate,sourceWeek,classifyDay,plan,execute,compareHistory,robotsAllowsCalendar,cli} from './weekly-tidebell-auto.mjs';
 
 const empty=()=>Object.fromEntries(Array.from({length:7},(_,i)=>['week'+(i+1),[]]));
 function fixture(){
@@ -53,12 +53,13 @@ test('reject malformed source, duplicate data, wrong year and fabricated recurre
   const explicit=fixture();explicit.y=2027;assert.throws(()=>sourceWeek(page(explicit),'2026-12-26'),/inconsistent/);
   assert.throws(()=>sourceWeek(page(fixture(),2026,false)+'<script>const x="same calendar repeats every year"</script>','2026-12-26'),/rollover/);
 });
-function setup({conflict=false,postCorrupt=false,source=page()}={}){
+function setup({conflict=false,postCorrupt=false,source=page(),robots='User-agent: *\nAllow: /',robotsStatus=200}={}){
   const current=empty();current.week1=[conflict?'雨':'虹'];current.week5=['雨','流星群'];
   const records=[{baseDate:'2026-12-26',weeks:current}];
   let posts=0;const requests=[];
   const fetchFn=async(url,opts={})=>{
     requests.push({url,method:opts.method||'GET'});
+    if(url==='https://tidebell.com/robots.txt')return new Response(robots,{status:robotsStatus});
     if(url==='https://tidebell.com/calendar')return new Response(source);
     const action=new URL(url).searchParams.get('action');
     if(action==='getWeeklyForecasts')return Response.json({ok:true,forecasts:records});
@@ -82,23 +83,40 @@ test('preview performs GET only, identifies missing and held days and historical
   assert.equal(s.posts(),0);assert.ok(s.requests.every(r=>r.method==='GET'));
 });
 test('conflict stops all automatic writes, even when missing days exist',async()=>{
-  const s=setup({conflict:true});const r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePermissionConfirmed:true,adminKey:'mock-secret'});
+  const s=setup({conflict:true});const r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
   assert.equal(r.status,'conflict-no-write');assert.equal(s.posts(),0);assert.equal(r.ok,false);
 });
-test('apply requires both independent permission and explicit write activation before any request',async()=>{
-  for(const options of [{authorized:false,sourcePermissionConfirmed:true},{authorized:true,sourcePermissionConfirmed:false}]){
+test('apply requires reviewed public-data scope and explicit write activation before any request',async()=>{
+  for(const options of [{authorized:false,sourcePublicFactsReviewed:true},{authorized:true,sourcePublicFactsReviewed:false}]){
     const s=setup();await assert.rejects(execute({now,fetchFn:s.fetchFn,apply:true,adminKey:'mock-secret',...options}),/not explicitly enabled/);assert.equal(s.requests.length,0);
   }
 });
 test('auto fills only unregistered supported days via weekly bridge, preserves held/registered and verifies all seven',async()=>{
-  const s=setup(),r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePermissionConfirmed:true,adminKey:'mock-secret'});
+  const s=setup(),r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
   assert.equal(r.status,'saved-safe-days-held');assert.equal(r.verified,true);assert.equal(r.ok,false,'exception still announced through status');
   assert.equal(s.posts(),1);assert.equal(s.requests.filter(x=>new URL(x.url).searchParams.get('action')==='getWeeklyForecasts').length,4);
   assert.deepEqual(s.records[0].weeks.week1,['虹']);assert.deepEqual(s.records[0].weeks.week5,['雨','流星群']);assert.deepEqual(s.records[0].weeks.week6,[]);
-  const again=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePermissionConfirmed:true,adminKey:'mock-secret'});
+  const again=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
   assert.equal(again.status,'held-no-write');assert.equal(s.posts(),1);
 });
 test('independent verification detects unexpected changes to previously registered days',async()=>{
-  const s=setup({postCorrupt:true}),r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePermissionConfirmed:true,adminKey:'mock-secret'});
+  const s=setup({postCorrupt:true}),r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
   assert.equal(r.status,'verification-failed');assert.equal(r.verified,false);assert.equal(r.ok,false);
+});
+
+test('robots honors matching groups, longest rules and wildcards',()=>{
+  assert.equal(robotsAllowsCalendar('User-agent: *\nDisallow: /'),false);
+  assert.equal(robotsAllowsCalendar('User-agent: *\nDisallow: /\nAllow: /calendar$'),true);
+  assert.equal(robotsAllowsCalendar('User-agent: *\nAllow: /\nUser-agent: HeartopiaDailyWeather\nDisallow: /cal*'),false);
+  assert.equal(robotsAllowsCalendar('User-agent: OtherBot\nDisallow: /'),true);
+  assert.throws(()=>robotsAllowsCalendar('<html>error</html>'),/Unrecognized/);
+});
+test('robots denial or unavailable policy prohibits even the calendar or HP request',async()=>{
+  for(const opts of [{robots:'User-agent: *\nDisallow: /calendar'},{robotsStatus:403},{robotsStatus:429}]){
+    const s=setup(opts);await assert.rejects(execute({now,fetchFn:s.fetchFn}),/robots policy/);
+    assert.equal(s.requests.length,1);assert.equal(s.posts(),0);
+  }
+});
+test('manual apply is rejected even on main before any network request',async()=>{
+  const s=setup();await assert.rejects(cli({GITHUB_REPOSITORY:'sg-log/heartopia-daily',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',WEEKLY_AUTO_WRITE:'enabled',WEEKLY_SOURCE_POLICY:'public-facts-reviewed',WEATHER_ADMIN_KEY:'mock-secret'},['--apply'],s.fetchFn),/not explicitly enabled/);assert.equal(s.requests.length,0);
 });
