@@ -1,29 +1,24 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
 <title>プライバシー・計測について｜Heartopia Daily</title>
-<meta name="description" content="Heartopia Dailyのアクセス解析、計測の選択、機能用データの保存について。">
-<link rel="canonical" href="https://sg-log.github.io/heartopia-daily/privacy.html"><link rel="stylesheet" href="assets/site-privacy.css?v=20261027"><script src="assets/site-analytics.js?v=20261225-usage2"></script>
-<style>body{margin:0;background:#f5f0e8;color:#5f5953;font:15px/1.9 sans-serif}main{max-width:760px;margin:32px auto;padding:24px;background:#fffefa;border:1px solid #e2d8cc;border-radius:16px}h1{font-size:24px}h2{font-size:18px;margin-top:28px}a{color:#6b7961}.privacyTools{padding:12px 0}li{margin:6px 0}@media(max-width:800px){main{margin:16px;padding:20px}}</style></head><body><main>
-<p><a href="./">← Heartopia Dailyに戻る</a></p><h1>プライバシー・計測について</h1><p>Heartopia Dailyは、ハートピアスローライフの情報を掲載する非公式の個人運営サイトです。</p>
-<h2>集計設定</h2>
-<p>使われている機能や再訪の傾向を知り、サイトを改善するため、トップとギフトコードのページでアクセス数・再訪日数・操作回数を自動集計します。Google アナリティクス（GA4）は別に有効にした場合のみ動作します。</p>
-<section class="privacyTools" aria-label="集計設定">
-<p data-analytics-status role="status"></p>
-<button type="button" data-analytics-deny>このブラウザーの集計を停止</button>
-<button type="button" data-site-only hidden>サイト内集計のみ有効にする</button>
-<button type="button" data-analytics-allow hidden>Google解析も有効にする</button>
-</section>
-<p>停止すると従来のカウンターを含め、以後の集計を止めます。ブラウザー内の再訪集計用の履歴と本サイトのGA4用Cookieを削除し、過去の集計結果は残します。機能の利用には影響しません。以前「許可しない」を選んだ場合も停止のままです。設定はブラウザーごとに保存され、サイトデータを削除すると初期設定に戻ります。</p>
-<p>ブラウザーの追跡拒否設定（GPCまたはDNT）が有効な場合も集計しません。以前Google解析だけを許可したブラウザーでは、再訪・操作の独自集計は自動で追加しません。</p>
-<noscript><p>JavaScriptが無効のため、GA4による計測は開始されません。</p></noscript>
-<h2>GA4が扱う情報</h2><p>Google解析を有効にした場合、利用経路や閲覧傾向を調べるため、公開ページの閲覧、流入元、ブラウザー・端末に関する情報、新規・再訪の目安などをGoogle LLCへ送信します。Cookie（_ga、_ga_6N7VWBC1C1）を使用し、保存期間は395日（約13か月、再訪により更新）です。複数端末、Cookie削除、計測拒否、広告ブロックなどにより人数やリピーターの把握には限界があります。</p><p>送信するページURLは固定の公開URLに揃え、参照元はサイト名が分かる範囲に限定します。管理キー、復元用ID、パズルの所持内容、個人名、Discordの個人サーバー名、URLの任意の追加情報は送信項目に入れません。広告連携・Googleシグナル・ユーザーID・フォーム入力の自動計測は使用しません。共有用の公開ラベルが付いたリンクは、流入の分類に使用する場合があります。</p><p><a href="https://policies.google.com/privacy?hl=ja" rel="noopener noreferrer">Googleのプライバシーポリシー</a> / <a href="https://policies.google.com/technologies/partner-sites?hl=ja" rel="noopener noreferrer">Googleによるサイト利用情報の扱い</a></p>
-<h2>サイト内集計の内容と送信先</h2><p>集計中は、このブラウザーに最大28日分の訪問日を保存します。次回の訪問時に古い日付を整理します。日本時間で1日1回、初回かどうかと過去の訪問からの日数（集計に必要な分）を、当サイト運営者が管理するGoogle Apps Script（Google LLC）に送ります。Bot案内の展開、追加リンクと画像共有のクリック、Discord用テキストとギフトコードのコピー成功、ギフトコードページの表示、パズルメモを開いた回数も集計します。ページを開いたまま日付が変わると、翌日の訪問は次の読み込み時に数えます。</p><p>サイト側の集計表には日別の合計と日数の分布を最大28日分保存し、古い枠を順次上書きします。個別の操作履歴、識別ID、IPアドレス、コピーの内容、パズルの登録内容、Discordへの投稿先や投稿結果は記録しません。集計を拒否するとこのブラウザーの詳細集計用の訪問履歴を消去します。集計済みの合計は残ります。</p>
-<h2>従来のアクセスカウンター</h2><p>同じ送信先で、アクセス数を把握するため日付と件数のみを保存します。対応ブラウザーでは、同じブラウザーを日本時間の1日につき1回まで集計します。個人の識別や検索語・流入元・リピーターの記録には使用しません。ブラウザーの保存領域と排他制御が利用できない場合など、集計されないことがあります。</p><p>管理画面の「この端末を集計から除外」をオンにすると、そのブラウザーのサイト内集計・GA4・従来のカウンターすべてを停止します。管理画面・専用の自動確認URL・判別できるブラウザー自動操作も除外します。端末やブラウザーを変えた場合は、それぞれ設定が必要です。</p>
-<h2>機能を使うための保存</h2><p>パズルの所持状況、ギフトコードの受取済状態、表示設定などをブラウザー内に保存します。ギフト受取状態のバックアップを使う場合は、復元用IDに対応する情報と受取状態をサーバーに保存します。GA4の計測を拒否・撤回しても、これらの機能用データは削除しません。ブラウザーのサイトデータを消去すると、端末内の設定や保存内容が失われる場合があります。</p>
+<meta name="description" content="Heartopia Dailyの利用状況の集計、送信先、機能用データの保存について。">
+<link rel="canonical" href="https://sg-log.github.io/heartopia-daily/privacy.html">
+<style>body{margin:0;background:#f5f0e8;color:#5f5953;font:15px/1.9 sans-serif}main{max-width:760px;margin:32px auto;padding:24px;background:#fffefa;border:1px solid #e2d8cc;border-radius:16px}h1{font-size:24px}h2{font-size:18px;margin-top:28px}a{color:#6b7961}li{margin:6px 0}@media(max-width:800px){main{margin:16px;padding:20px}}</style></head><body><main>
+<p><a href="./#about">← このサイトについて</a></p><h1>プライバシー・計測について</h1><p>Heartopia Dailyは、ハートピアスローライフの情報を掲載する非公式の個人運営サイトです。</p>
+<h2>利用状況の集計</h2>
+<p>サイトの改善に役立てるため、訪問数、再訪の傾向、各機能の利用回数を集計します。送信先は当サイト運営者が管理するGoogle Apps Script（Google LLC）です。</p>
+<ul>
+<li>アクセス数は同じブラウザーで日本時間の1日につき1回まで数え、日付と件数を保存します。</li>
+<li>再訪の集計では、ブラウザーに最大28日分の訪問日を保存し、次の訪問時に古い日付を整理します。訪問日、初回かどうか、過去の訪問からの経過日数を送ります。</li>
+<li>機能の集計では、日付と操作の種類を送ります。対象はBot案内の展開、サーバー追加リンクと画像共有ボタンのクリック、Discord用テキストとギフトコードのコピー成功、ギフトコードページの表示、パズルメモの表示です。</li>
+</ul>
+<p>再訪と機能の集計表には日別の件数と日数の分布を最大28日分保存し、古い枠を順に上書きします。個人を追跡するID、IPアドレス、コピーした内容、所持パズル、Discordへの投稿先や投稿結果は集計表に記録しません。</p>
+<p>以前「許可しない」を選択したブラウザー、管理画面から除外した端末、追跡拒否（GPCまたはDNT）が有効なブラウザーは集計対象外です。以前の外部解析のみを許可した場合、再訪・操作の集計は追加しません。ブラウザーの保存領域や排他制御が使えない場合も集計されません。</p>
+<h2>機能を使うための保存</h2><p>パズルの所持状況、ギフトコードの受取済状態、表示設定などをブラウザー内に保存します。ギフト受取状態のバックアップを使う場合は、復元用IDに対応する情報と受取状態をサーバーに保存します。ブラウザーのサイトデータを消去すると、端末内の設定や保存内容が失われる場合があります。</p>
 <section id="discord-bot">
 <h2>Discord Botのデータ</h2>
 <p>Botは、コマンドに応答するためにDiscordから操作情報を受け取ります。通知を設定すると、サーバーと送信先のチャンネルのID、設定した時刻、設定の更新に使うコマンド実行ID、重複配信を防ぐための配信結果をCloudflareに保存します。通常のチャットの本文を読み取る機能や、Botの操作をサイトのアクセス解析へ送る機能はありません。</p>
 <p>保存した設定は通知の管理に使い、設定したチャンネルへの通知はDiscordを通じて配信します。サーバーの管理権限を持つ人は、<code>/通知データ削除 確認:True</code> で両方の通知を停止し、保存した設定と配信記録を削除できます。時刻や送信先は通知をオンにするコマンドで設定し直せます。</p>
 </section>
-<h2>外部サービス</h2><p>サイトの配信にはGitHub Pages、天気・ギフト等の取得にはGoogle Apps Script、表示用フォント等にはGoogle FontsやCDNを利用しています。天気情報などの出典は各表示のクレジットをご確認ください。これらの機能上の通信は、GA4の計測設定とは別です。</p>
+<h2>外部サービス</h2><p>サイトの配信にはGitHub Pages、天気・ギフト等の取得にはGoogle Apps Script、表示用フォント等にはGoogle FontsやCDNを利用しています。天気情報などの出典は各表示のクレジットをご確認ください。</p>
 <p>最終更新：2026年12月25日</p></main></body></html>

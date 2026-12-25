@@ -1149,7 +1149,7 @@ button.secondary,button.danger{border-radius:9px}
 }
 .siteHeaderNav .tab,.siteHeaderNav a{padding:7px 1px 9px}
 /* About entry is part of the TOP only. */
-#today:not(.active) ~ .siteFooter{display:none}
+#today:not(.active) ~ #puzzles:not(.active) ~ .siteFooter{display:none}
 @media(max-width:700px){
   .siteHeaderNav{display:flex;width:max-content;max-width:100%;margin-top:12px;padding:0;gap:clamp(16px,4vw,24px)}
   .siteHeaderNav .tab,.siteHeaderNav a{padding:5px 0 7px}
@@ -1193,8 +1193,7 @@ button.secondary,button.danger{border-radius:9px}
 <meta property="og:image:alt" content="Heartopia Daily — ハートピアの今日の採取場所・天気・ギフトコード">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="AjKCfy55CZOxQcE-bZKSmUNJSynsaw1nAAnpoph_VYQ">
-<link rel="stylesheet" href="assets/site-privacy.css?v=20261027">
-<script src="assets/site-analytics.js?v=20261225-usage2"></script>
+<script src="assets/site-analytics.js?v=20261225-counts3"></script>
 </head>
 <body>
 <header class="siteHeader"><div class="siteHeaderRow">
@@ -1437,6 +1436,9 @@ button.secondary,button.danger{border-radius:9px}
           Heartopia Dailyは、ハートピアスローライフの今日の天気・週間天気と、
           無垢な蛍石・ツルツルオークの採取場所を確認できる非公式メモサイトです。
         </p>
+        <h3>利用状況の集計</h3>
+        <p>サイト改善のため、訪問数や再訪の間隔、Botの案内や追加リンク、共有・コピー、ギフトコード、パズルメモの利用回数を集計しています。訪問日はこのブラウザーに最大28日分保存し、集計に必要な日数や操作の種類を当サイトのGoogle Apps Scriptに送ります。コピーした内容やDiscordの投稿先は記録しません。</p>
+        <p><a href="privacy.html">集計内容・送信先とデータの取り扱い</a></p>
         <h3>今日の天気・週間天気の見方</h3>
         <p>
           TOPの「今日の天気」では当日の時間別予報と、翌日から7日後までの週間予報を確認できます。
@@ -7528,7 +7530,6 @@ HeartopiaCalendar.start({apiUrl:WEATHER_API_URL,post:apiPost,adminKey:adminKeyVa
   renderShareImagePreview(date,data,weather);
 }});
 </script>
-<footer class="privacyTools"><a href="privacy.html">プライバシー・集計設定</a></footer>
 </body>
 </html>
 
