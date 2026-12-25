@@ -519,7 +519,7 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
   border:0;
   border-radius:0;
   background:transparent;
-  color:var(--subtle);
+  color:#625b53;
   font-size:12px;
   font-weight:500;
   line-height:1.7;
@@ -527,13 +527,14 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
   position:relative;
   overflow-wrap:anywhere;
 }
-.siteNotice::before{content:"";position:absolute;top:9px;left:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.siteNotice::before{content:"";position:absolute;top:9px;left:2px;width:5px;height:5px;border-radius:50%;background:#c46721}
 .siteNotice[hidden]{display:none!important}
-.siteNoticeDate{color:#908980;font-size:11px;font-weight:500;margin-right:10px}
+.siteNoticeDate{color:#766e65;font-size:11px;font-weight:500;margin-right:10px}
 #about h3{color:var(--accent2);font-size:16px;border-top:1px solid var(--line);padding-top:14px}
 #about p,#about dl{margin:0;font-size:14px;line-height:1.8}
 #about dt{font-weight:700;color:var(--heading)}
 #about dd{margin:0}
+#about .weeklyNote{display:block;color:#70685f;font-size:12px;margin-top:3px}
 #about dd+dt{margin-top:10px}
 #admin.adminLocked .adminShell{display:none}
 #admin:not(.adminLocked) .adminGate{display:none}
@@ -1439,7 +1440,7 @@ button.secondary,button.danger{border-radius:9px}
         <h3>今日の情報</h3>
         <dl>
           <dt>天気予報</dt>
-          <dd>今日の時間別予報と、明日から7日間の天気を確認できます。雨・雪・虹・流星群の日は「注目天気」にも表示されます。</dd>
+          <dd>今日の時間別予報と、明日から7日間の天気を確認できます。雨や虹など、特別な効果のある天気は「注目天気」にも表示されます。<small class="weeklyNote">※週間天気は手動更新のため、反映が遅れることがあります。</small></dd>
           <dt>今日の採取場所</dt>
           <dd>無垢な蛍石とツルツルオークの採取場所を、過去の記録から予想しています。朝6時に日付が切り替わり、別の日も選べます。Discord用のテキストをコピーしたり、採取場所を画像で共有したりできます。</dd>
           <dt>Discord Bot</dt>
@@ -5060,6 +5061,9 @@ function fillGiftForm(item){
   E.giftMemoInput.value = item.memo;
   E.giftStatusInput.value = item.status;
 }
+function displayNoticeText(text){
+  return text.replace(/^(新しいギフトコードを追加しました。|ギフトコードを更新しました。)上の「ギフコ」から確認できます。$/, "$1「ギフトコード」タブからチェックしてね。");
+}
 function normalizeSiteNotice(item){
   return {
     noticeDate:String(item?.noticeDate || ""),
@@ -5083,7 +5087,7 @@ function renderSiteNotice(){
   }
   const date = noticeDateText(siteNotice.noticeDate);
   E.siteNotice.hidden = false;
-  E.siteNotice.innerHTML = `${date ? `<span class="siteNoticeDate">${esc(date)}</span>` : ""}<span>${esc(siteNotice.noticeText)}</span>`;
+  E.siteNotice.innerHTML = `${date ? `<span class="siteNoticeDate">${esc(date)}</span>` : ""}<span>${esc(displayNoticeText(siteNotice.noticeText))}</span>`;
 }
 function fillNoticeForm(){
   if(E.noticeDateInput) E.noticeDateInput.value = siteNotice.noticeDate || dateValue(gameToday());
