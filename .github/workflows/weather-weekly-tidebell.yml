@@ -9,7 +9,7 @@ on:
       - '.github/workflows/weather-weekly-tidebell.yml'
   workflow_dispatch:
   schedule:
-    - cron: '30 21 * * *' # 06:30 JST, after the 06:00 game day reset
+    - cron: '5 21 * * *' # 06:05 JST, after the 06:00 game day reset
 
 permissions:
   contents: read
