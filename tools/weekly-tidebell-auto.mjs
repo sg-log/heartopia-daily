@@ -1,10 +1,13 @@
 /** Separate weekly-only automation. Default operation is a read-only preview. */
 import {pathToFileURL} from 'node:url';
-import {appendFile,writeFile} from 'node:fs/promises';
+import {appendFile} from 'node:fs/promises';
 import {validDate,readLive,runRequest} from './weekly-chat-bridge.mjs';
 
 export const SOURCE='https://tidebell.com/calendar';
 const DAY=86400000;
+const SOURCE_ROBOTS='https://tidebell.com/robots.txt';
+const AGENT='HeartopiaDailyWeather';
+const AGENT_HEADER=AGENT+'/1.0 (+https://sg-log.github.io/heartopia-daily/)';
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const plus=(date,n)=>{const d=new Date(validDate(date)+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
 export function gameDate(now=new Date()){
@@ -113,13 +116,49 @@ export function plan(snapshot,candidates){
   const updates=conflict?[]:days.filter(d=>d.status==='add').map(d=>({date:d.date,weather:d.candidate.length===1?d.candidate[0]:d.candidate}));
   return {days,updates,conflict,held:days.filter(d=>d.status==='held').length};
 }
+/** Respect the source site's crawler policy, using only the public calendar path. */
+export function robotsAllowsCalendar(text){
+  if(typeof text!=='string'||text.length>512000||/^\s*</.test(text))throw Error('Unrecognized Tidebell robots policy');
+  const groups=[];let group=null;
+  for(const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+    const line=raw.split('#',1)[0].trim();
+    if(!line)continue;
+    const field=/^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
+    if(!field)continue;
+    const key=field[1].toLowerCase(),value=field[2].trim();
+    if(key==='user-agent'){
+      if(!group||group.rules.length){group={agents:[],rules:[]};groups.push(group);}
+      group.agents.push(value.toLowerCase());
+    }else if(group&&(key==='allow'||key==='disallow')&&value){
+      group.rules.push({allow:key==='allow',value});
+    }
+  }
+  const scores=groups.map(g=>Math.max(-1,...g.agents.map(a=>a==='*'?0:a&&AGENT.toLowerCase().startsWith(a)?a.length:-1)));
+  const best=Math.max(-1,...scores);if(best<0)return true;
+  const target=new URL(SOURCE).pathname;
+  let longest=-1,allowed=true;
+  for(let i=0;i<groups.length;i++)if(scores[i]===best){
+    for(const rule of groups[i].rules){
+      const terminal=rule.value.endsWith('$'),pattern=terminal?rule.value.slice(0,-1):rule.value;
+      const escaped=pattern.split('*').map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*');
+      const re=new RegExp('^'+escaped+(terminal?'$':''));
+      const length=pattern.replace(/\*/g,'').length;
+      if(re.test(target)&&(length>longest||length===longest&&rule.allow)){longest=length;allowed=rule.allow;}
+    }
+  }
+  return allowed;
+}
 async function getCalendar(fetchFn){
-  const r=await fetchFn(SOURCE,{redirect:'error',signal:AbortSignal.timeout(45000),headers:{'Accept':'text/html'}});
+  const robots=await fetchFn(SOURCE_ROBOTS,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Accept':'text/plain','User-Agent':AGENT_HEADER}});
+  if(robots.ok){
+    if(!robotsAllowsCalendar(await robots.text()))throw Error('Tidebell robots policy does not allow calendar retrieval');
+  }else if(![404,410].includes(robots.status))throw Error('Tidebell robots policy unavailable: HTTP '+robots.status);
+  const r=await fetchFn(SOURCE,{redirect:'error',signal:AbortSignal.timeout(45000),headers:{'Accept':'text/html','User-Agent':AGENT_HEADER}});
   if(!r.ok)throw Error('Tidebell returned HTTP '+r.status);
   return r.text();
 }
-export async function execute({now=new Date(),fetchFn=fetch,apply=false,authorized=false,adminKey='',sourcePermissionConfirmed=false}={}){
-  if(apply&&(!authorized||!sourcePermissionConfirmed||!adminKey))throw Error('Automatic writing is not explicitly enabled');
+export async function execute({now=new Date(),fetchFn=fetch,apply=false,authorized=false,adminKey='',sourcePublicFactsReviewed=false}={}){
+  if(apply&&(!authorized||!sourcePublicFactsReviewed||!adminKey))throw Error('Automatic writing is not explicitly enabled');
   const baseDate=gameDate(now);
   let historyRows;
   const capture=async(url,options)=>{
@@ -133,7 +172,7 @@ export async function execute({now=new Date(),fetchFn=fetch,apply=false,authoriz
   const before=await readLive(baseDate,capture);
   const history=Array.isArray(historyRows)?compareHistory(html,baseDate,historyRows):null;
   const proposal=plan(before,source.days);
-  const report={ok:true,mode:apply?'automatic':'preview',baseDate,sourceYear:source.sourceYear,recurrenceConfirmed:source.repeats,history,days:proposal.days,plannedUpdates:proposal.updates.length,conflict:proposal.conflict,held:proposal.held,status:'preview'};
+  const report={ok:true,mode:apply?'automatic':'preview',baseDate,sourcePolicy:'public-facts-reviewed',robotsChecked:true,sourceYear:source.sourceYear,recurrenceConfirmed:source.repeats,history,days:proposal.days,plannedUpdates:proposal.updates.length,conflict:proposal.conflict,held:proposal.held,status:'preview'};
   if(!apply)return report;
   if(proposal.conflict)return {...report,ok:false,status:'conflict-no-write'};
   if(proposal.updates.length===0)return {...report,ok:proposal.held===0,status:proposal.held?'held-no-write':'no-change',verified:proposal.held===0};
@@ -153,12 +192,11 @@ function markdown(result){
 export async function cli(env=process.env,argv=process.argv.slice(2),fetchFn=fetch){
   const apply=argv.includes('--apply');
   if(argv.some(x=>!['--apply','--preview'].includes(x))||argv.length!==1)throw Error('Specify one operation');
-  const authorized=env.GITHUB_REPOSITORY==='sg-log/heartopia-daily'&&env.GITHUB_REF==='refs/heads/main'&&['schedule','workflow_dispatch'].includes(env.GITHUB_EVENT_NAME)&&env.WEEKLY_AUTO_WRITE==='enabled';
-  const report=await execute({apply,authorized,sourcePermissionConfirmed:env.WEEKLY_SOURCE_PERMISSION==='confirmed',adminKey:apply?env.WEATHER_ADMIN_KEY:'',fetchFn});
+  const authorized=env.GITHUB_REPOSITORY==='sg-log/heartopia-daily'&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='schedule'&&env.WEEKLY_AUTO_WRITE==='enabled';
+  const report=await execute({apply,authorized,sourcePublicFactsReviewed:env.WEEKLY_SOURCE_POLICY==='public-facts-reviewed',adminKey:apply?env.WEATHER_ADMIN_KEY:'',fetchFn});
   // Summary contains only seven derived weather facts; no raw calendar, keys or histories.
   console.log('WEEKLY_TIDEBELL_RESULT '+JSON.stringify(report));
   if(env.GITHUB_STEP_SUMMARY)await appendFile(env.GITHUB_STEP_SUMMARY,markdown(report));
-  if(apply&&env.WEEKLY_AUTO_REPORT_PATH)await writeFile(env.WEEKLY_AUTO_REPORT_PATH,JSON.stringify(report));
   if(!report.ok)throw Error('Weekly automatic forecast needs review: '+report.status);
   return report;
 }
