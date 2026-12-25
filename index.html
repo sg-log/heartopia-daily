@@ -631,6 +631,12 @@ button.danger{background:#f8e7e5;color:var(--bad);border:1px solid #efccc8}
 .accessBarLabel{font-size:10px;color:var(--muted);line-height:1.25;font-weight:800;white-space:nowrap}
 .accessExclude{display:flex;align-items:center;gap:8px;margin-top:12px;font-weight:800;color:var(--heading)}
 .accessExclude input{width:auto}
+.usageGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:12px}
+.usageGrid section{min-width:0}
+.usageGrid h4{margin:6px 0}
+.usageRow{display:flex;gap:8px;justify-content:space-between;font-size:13px;border-bottom:1px solid var(--line);padding:6px 0}
+.usageRow strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+#usagePeriod{width:auto;margin-left:8px}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
 th{font-size:12px;color:var(--muted);background:#fbf8f4}
@@ -1188,7 +1194,7 @@ button.secondary,button.danger{border-radius:9px}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="google-site-verification" content="AjKCfy55CZOxQcE-bZKSmUNJSynsaw1nAAnpoph_VYQ">
 <link rel="stylesheet" href="assets/site-privacy.css?v=20261027">
-<script src="assets/site-analytics.js?v=20261029"></script>
+<script src="assets/site-analytics.js?v=20261225-usage1"></script>
 </head>
 <body>
 <header class="siteHeader"><div class="siteHeaderRow">
@@ -1791,11 +1797,15 @@ button.secondary,button.danger{border-radius:9px}
           </div>
           <div class="card s12">
             <h2>アクセス</h2>
-            <p class="small">日ごとのブラウザー数の目安です。同じブラウザーは1日1回まで集計します。検索語・流入元・リピーターはGoogleの管理画面で確認します。</p>
+            <p class="small">日ごとのブラウザー数の目安です。同じブラウザーは1日1回まで集計します。下の詳細集計とは対象が異なります。</p>
             <div id="accessStats" class="accessStats"></div>
             <div class="accessChartWrap">
               <div id="accessChart" class="accessChart"></div>
             </div>
+            <h3>再訪と機能の利用</h3>
+            <p class="small">サイト内集計を許可したブラウザーのみ。端末の変更や保存データの削除で別のブラウザーとして数えます。</p>
+            <label>集計期間<select id="usagePeriod"><option value="7">直近7日</option><option value="28">直近28日</option></select></label>
+            <div id="usageReport" aria-live="polite"></div>
             <label class="accessExclude">
               <input id="accessExcludedToggle" type="checkbox">
               この端末を集計から除外
@@ -5785,7 +5795,37 @@ function shortAccessDate(date){
   return parts.length === 3 ? `${Number(parts[1])}/${Number(parts[2])}` : date;
 }
 
+let accessUsageData = null;
+function renderUsageReport(data){
+  accessUsageData = data;
+  const box = document.getElementById("usageReport");
+  if(!box) return;
+  const size = Number(document.getElementById("usagePeriod").value);
+  const item = data?.[size];
+  if(!item){
+    box.textContent = data?.empty ? "まだ集計データがありません。" : "詳細集計を取得できません。";
+    return;
+  }
+  const c = item.counts;
+  const rate = n => c[1] ? (100*n/c[1]).toFixed(1)+"%" : "－";
+  const row = (label,value) => '<div class="usageRow"><span>'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>';
+  const limits = size === 7 ? [3,5,7] : [12,20,28];
+  const names = {botGuide:"Botの案内を開いた",botAdd:"サーバーに追加を押した",discordCopy:"Discord用テキストのコピー成功",imageShare:"採取場所の画像共有を押した",codesView:"ギフトコードページの表示",codeCopy:"ギフトコードのコピー成功",puzzles:"パズルメモを開いた"};
+  const start = data.since > item.from ? data.since : item.from;
+  const repeat = c[1]-item.fresh;
+  box.innerHTML = '<p class="small">'+esc(start)+' ～ '+esc(item.to)+'（日本時間・今日を含む）'+
+    (start > item.from ? "　集計開始からの途中経過" : "")+'</p>'+
+    '<div class="usageGrid"><section><h4>訪問ブラウザー</h4>'+
+    row("延べ訪問（1日1回）",item.visits)+row("実訪問",c[1])+row("新規",item.fresh)+
+    row("期間開始前にも訪問",repeat)+row("リピート率（期間内に2日以上）",rate(c[2]))+
+    row("2日以上",c[2])+limits.map(n=>row(n===size?"毎日":n+"日以上",c[n])).join("")+
+    '</section><section><h4>機能の利用回数</h4>'+
+    Object.entries(names).map(([key,label])=>row(label,item.events[key]+"回")).join("")+
+    '</section></div><p class="small">新規は計測開始後の初訪問。リピート率は期間内に2日以上訪問したブラウザー数 ÷ 実訪問数です。新規でも別の日に戻れば含みます。Bot導入や投稿の完了は計測しません。</p>';
+}
+
 function renderAccessStats(stats){
+  renderUsageReport(stats?.usage);
   if(!E.accessStats || !E.accessChart) return;
   if(!stats){
     E.accessStats.innerHTML = "";
@@ -5840,6 +5880,7 @@ async function fetchAccessStats(){
 }
 
 function setupAccessControls(){
+  document.getElementById("usagePeriod").onchange = () => renderUsageReport(accessUsageData);
   if(!E.accessExcludedToggle) return;
   E.accessExcludedToggle.checked = accessExcluded();
   E.accessExcludedToggle.onchange = () => {
@@ -5982,6 +6023,7 @@ function findGiftCodeInput(code){
 async function copyGiftCode(code){
   try{
     await navigator.clipboard.writeText(code);
+    window.heartopiaAnalytics?.track?.("codeCopy");
     setGiftClaimed(code, true);
     renderGiftCodes();
     toast("ギフトコードをコピーしました");
@@ -7020,6 +7062,7 @@ function init(){
         window.location.href = "?admin=1";
         return;
       }
+      if(btn.dataset.tab === "puzzles" && !btn.classList.contains("active")) window.heartopiaAnalytics?.track?.("puzzles");
       siteHeaderSubtitle.textContent = btn.dataset.tab === "puzzles"
         ? "持っていないパズルも、さっと確認。"
         : "ハートピアの天気予報と、今日の採取場所。";
@@ -7088,6 +7131,7 @@ function init(){
   E.copyBtn.onclick = async () => {
     try{
       await navigator.clipboard.writeText(E.discordText.textContent);
+      window.heartopiaAnalytics?.track?.("discordCopy");
       E.copyStatus.textContent = "コピーしました";
       toast("コピーしました");
     }catch(e){
@@ -7487,7 +7531,7 @@ HeartopiaCalendar.start({apiUrl:WEATHER_API_URL,post:apiPost,adminKey:adminKeyVa
 <section class="privacyTools" data-analytics-settings aria-label="利用状況の計測設定">
 <p><a href="privacy.html">プライバシー・計測について</a></p>
 <p data-analytics-status role="status">利用状況の計測は、許可するまで開始しません。</p>
-<div data-analytics-choices><button type="button" data-analytics-allow>許可する</button><button type="button" data-analytics-deny>許可しない</button></div>
+<div data-analytics-choices><button type="button" data-site-only>サイト内集計のみ</button><button type="button" data-analytics-allow>Google解析も許可</button><button type="button" data-analytics-deny>許可しない</button></div>
 <button type="button" data-analytics-change hidden>計測設定を変更</button>
 </section>
 </body>

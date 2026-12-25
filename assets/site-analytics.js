@@ -81,44 +81,109 @@
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + ID;
     document.head.appendChild(script);
   }
+  const USAGE = 'heartopiaUsageConsent.v1';
+  const HISTORY = 'heartopiaUsageDays.v1';
+  const events = ['botGuide','botAdd','discordCopy','imageShare','codesView','codeCopy','puzzles'];
+  let viewedCodes = false;
+  function enabled() {
+    return !isExcluded() && ['site','granted'].includes(read(CONSENT)) &&
+      read(USAGE) === 'yes' && !!navigator.locks?.request &&
+      typeof WEATHER_API_URL === 'string' && !!WEATHER_API_URL;
+  }
+  function postUsage(payload) {
+    return fetch(WEATHER_API_URL, {
+      method:'POST', credentials:'omit', referrerPolicy:'no-referrer', keepalive:true,
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify(payload), signal:AbortSignal.timeout(15000)
+    });
+  }
+  async function track(event) {
+    try {
+      if (!enabled() || !events.includes(event)) return;
+      await postUsage({action:'recordUsage',event,date:jstDateValue()});
+    } catch (_) { /* Metrics must never interrupt sharing or copying. */ }
+  }
+  async function visit() {
+    try {
+      if (!enabled()) return;
+      if (!viewedCodes && location.pathname.endsWith('/codes.html')) {
+        viewedCodes = true;
+        track('codesView');
+      }
+      await navigator.locks.request('heartopiaUsageDay.v1',async () => {
+        if (!enabled()) return;
+        const date = jstDateValue();
+        const today = Date.parse(date)/86400000;
+        const raw = read(HISTORY);
+        const days = JSON.parse(raw || '[]');
+        if (!Array.isArray(days) || days.includes(today)) return;
+        const prior = [...new Set(days.filter(n=>Number.isInteger(n)&&n<today&&today-n<28))].sort((a,b)=>b-a);
+        const gaps = [1,2,3,4,5,6,11,12,19,20,27].map(k=>prior[k-1] == null ? 28 : today-prior[k-1]);
+        localStorage.setItem(HISTORY,raw || '[]');
+        const response = await postUsage({action:'recordUsage',event:'visit',date,fresh:days.length===0,gaps});
+        const data = await response.json();
+        if (enabled() && response.ok && data.ok === true && data.date === date) {
+          localStorage.setItem(HISTORY,JSON.stringify([today,...prior]));
+        }
+      });
+    } catch (_) { /* Leave failed visits eligible on the next page load. */ }
+  }
+  function initUsage() {
+    const guide = document.querySelector('.discordBotGuide details');
+    guide?.addEventListener('toggle',()=>{if (guide.open) track('botGuide');});
+    const install = document.querySelector('.discordBotInstall');
+    install?.addEventListener('click',()=>track('botAdd'));
+    install?.addEventListener('auxclick',e=>{if(e.button===1) track('botAdd');});
+    document.getElementById('shareTodayImageBtn')?.addEventListener('click',()=>track('imageShare'));
+    visit();
+  }
   function render() {
     document.querySelectorAll('[data-analytics-settings]').forEach(box => {
       const value = read(CONSENT);
       box.querySelector('[data-analytics-status]').textContent =
         isExcluded() && !location.pathname.endsWith('/privacy.html') ? 'この画面・端末は計測対象外です。' :
-        value === 'granted' ? '利用状況の計測：許可しています。' : value === 'denied' ? '利用状況の計測：許可していません。' :
-        'サイト改善のため、Googleアナリティクスで利用状況を計測してよいですか？';
+        value === 'site' ? 'サイト内集計のみ許可しています。' :
+        value === 'granted' ? (read(USAGE)==='yes' ? 'サイト内集計とGoogleの計測を許可しています。' : 'Googleの計測のみ許可しています。') : value === 'denied' ? '利用状況の計測：許可していません。' :
+        '再訪日数やボタンの利用回数をサイト改善のために集計してもいいですか？';
       box.querySelector('[data-analytics-choices]').hidden = !!value && !settingsOpen && !box.hasAttribute('data-analytics-always-open');
       box.querySelector('[data-analytics-change]').hidden = !value || settingsOpen || box.hasAttribute('data-analytics-always-open');
     });
   }
   function setConsent(value) {
-    try { localStorage.setItem(CONSENT, value); } catch (_) {
+    try {
+      localStorage.removeItem(USAGE);
+      localStorage.setItem(CONSENT, value);
+      if (value === 'denied') localStorage.removeItem(HISTORY);
+      else localStorage.setItem(USAGE, 'yes');
+    } catch (_) {
       document.querySelectorAll('[data-analytics-status]').forEach(el => { el.textContent = '設定を保存できないため、計測しません。'; });
       stop(); return;
     }
     settingsOpen = false;
+    if (value !== 'denied') visit();
     if (value === 'granted') start(); else stop();
     render();
     // Unload the already loaded library, including engagement timers, on withdrawal.
     if (value !== 'granted' && started) location.reload();
   }
-  window.heartopiaAnalytics = { isExcluded };
+  window.heartopiaAnalytics = { isExcluded, track };
   window[DISABLE] = true;
   function init() {
     document.querySelectorAll('[data-analytics-allow]').forEach(el => el.addEventListener('click', () => setConsent('granted')));
     document.querySelectorAll('[data-analytics-deny]').forEach(el => el.addEventListener('click', () => setConsent('denied')));
     document.querySelectorAll('[data-analytics-change]').forEach(el => el.addEventListener('click', () => { settingsOpen = true; render(); }));
-    render(); start();
+    document.querySelectorAll('[data-site-only]').forEach(el => el.addEventListener('click', () => setConsent('site')));
+    render(); start(); initUsage();
   }
   window.addEventListener('heartopia:access-exclusion-change', () => {
     if (isExcluded()) { stop(); if (started) location.reload(); } else start();
     render();
   });
   window.addEventListener('storage', event => {
-    if (![CONSENT, EXCLUDED].includes(event.key) && event.key !== null) return;
+    if (![CONSENT, EXCLUDED, USAGE].includes(event.key) && event.key !== null) return;
     if (read(CONSENT) !== 'granted' || isExcluded()) { stop(); if (started) location.reload(); } else start();
     render();
+    if (event.key === USAGE) visit();
   });
   window.addEventListener('hashchange', () => {
     if (isExcluded()) { stop(); if (started) location.reload(); }

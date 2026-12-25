@@ -90,6 +90,7 @@ function doPost(e) {
     if (action === "getWeatherPrivateSources") return getWeatherPrivateSources_(body);
     if (["archiveWeatherHistory", "getWeatherHistory", "recordWeatherComparison"].indexOf(action) >= 0) return weatherHistoryAdmin_(body);
     if (["saveWeatherComparisonEvidence", "getWeatherComparisonEvidence"].indexOf(action) >= 0) return weatherComparisonEvidenceAdmin_(body);
+    if (action === "recordUsage") return recordUsage_(body);
     if (action === "recordAccess") return recordAccess_();
     if (action === "getAccessStats") return getAccessStats_(body);
     if (action === "requestWeatherAutomation") return requestWeatherAutomation_(body);
@@ -201,6 +202,98 @@ function publicNoticeItem_(item) {
   };
 }
 
+// Daily aggregate histograms only. No browser keys, event rows or raw visit histories.
+const USAGE_EVENTS_ = ["botGuide","botAdd","discordCopy","imageShare","codesView","codeCopy","puzzles"];
+const USAGE_RANKS_ = [1,2,3,4,5,6,11,12,19,20,27];
+const USAGE_SHEET_ = "usage_daily_v1";
+
+function usageRow_(date) {
+  return {date:date, visits:0, fresh:0, events:{}, gaps:{}};
+}
+function usageChange_(body, today) {
+  if (body.date !== today) return null;
+  if (USAGE_EVENTS_.indexOf(body.event) >= 0) return {event:body.event};
+  if (body.event !== "visit" || typeof body.fresh !== "boolean" ||
+      !Array.isArray(body.gaps) || body.gaps.length !== USAGE_RANKS_.length) return null;
+  let last = 0, rank = 0;
+  for (let i = 0; i < USAGE_RANKS_.length; i++) {
+    const n = body.gaps[i];
+    if (!Number.isInteger(n) || n > 28 || n < 1 ||
+        (n < 28 && n - last < USAGE_RANKS_[i] - rank)) return null;
+    last = n;
+    rank = USAGE_RANKS_[i];
+  }
+  if (body.fresh && body.gaps[0] !== 28) return null;
+  return {fresh:body.fresh, gaps:body.gaps};
+}
+function addUsage_(row, change) {
+  if (change.event) {
+    row.events[change.event] = (row.events[change.event] || 0) + 1;
+    return;
+  }
+  row.visits++;
+  if (change.fresh) row.fresh++;
+  change.gaps.forEach(function(gap,i) {
+    if (gap === 28) return;
+    const key = USAGE_RANKS_[i] + "/" + gap;
+    row.gaps[key] = (row.gaps[key] || 0) + 1;
+  });
+}
+function recordUsage_(body) {
+  const day = todayAccessDate_();
+  const change = usageChange_(body,day);
+  if (!change) return json_({ok:false,error:"invalid usage"});
+  return withScriptLock_(function() {
+    const book = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = book.getSheetByName(USAGE_SHEET_);
+    if (!sheet) {
+      sheet = book.insertSheet(USAGE_SHEET_);
+      sheet.getRange(1,1,1,2).setValues([["daily_v1","since_"+day]]);
+    }
+    if (sheet.getRange(1,1).getValue() !== "daily_v1") throw new Error("集計シートの形式が違います");
+    const cell = sheet.getRange(2 + Math.floor(Date.parse(day)/86400000)%28,1);
+    const old = JSON.parse(cell.getValue() || "null");
+    const row = old && old.date === day ? old : usageRow_(day);
+    addUsage_(row,change);
+    cell.setValue(JSON.stringify(row));
+    SpreadsheetApp.flush();
+    return json_({ok:true,date:day});
+  });
+}
+// A browser crosses k days once, when exactly k-1 earlier visits fall inside the window.
+// Count those crossings by subtracting the k-th gap histogram from the (k-1)-th.
+function usageWindow_(rows,today,size) {
+  const out = {days:size,from:addAccessDays_(today,1-size),to:today,visits:0,fresh:0,events:{},counts:{}};
+  const thresholds = size === 7 ? [1,2,3,5,7] : [1,2,12,20,28];
+  thresholds.forEach(function(k){out.counts[k]=0;});
+  USAGE_EVENTS_.forEach(function(key){out.events[key]=0;});
+  rows.forEach(function(row) {
+    if (!row || row.date < out.from || row.date > today) return;
+    out.visits += row.visits;
+    out.fresh += row.fresh;
+    USAGE_EVENTS_.forEach(function(key){out.events[key]+=row.events[key]||0;});
+    const age = (Date.parse(row.date)-Date.parse(out.from))/86400000;
+    const prior = {0:row.visits};
+    Object.keys(row.gaps).forEach(function(key) {
+      const pair = key.split("/");
+      if (Number(pair[1]) <= age) prior[pair[0]] = (prior[pair[0]]||0)+row.gaps[key];
+    });
+    thresholds.forEach(function(k){out.counts[k]+=(prior[k-1]||0)-(prior[k]||0);});
+  });
+  return out;
+}
+function readUsage_(today) {
+  try {
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(USAGE_SHEET_);
+    if (!sheet) return {empty:true};
+    const values = sheet.getRange(1,1,29,2).getValues();
+    const meta = values.shift();
+    if (meta[0] !== "daily_v1") return null;
+    const rows = values.map(function(pair){return JSON.parse(pair[0]||"null");});
+    return {since:String(meta[1]).slice(6),7:usageWindow_(rows,today,7),28:usageWindow_(rows,today,28)};
+  } catch (_) {return null;}
+}
+
 function recordAccess_() {
   return withScriptLock_(function() {
     const date = todayAccessDate_();
@@ -264,6 +357,7 @@ function getAccessStats_(body) {
   return json_({
     ok: true,
     stats: {
+      usage: readUsage_(today),
       today: counts[today] || 0,
       yesterday: counts[yesterday] || 0,
       sevenDayAverage: Math.round((recent7 / 7) * 10) / 10,
