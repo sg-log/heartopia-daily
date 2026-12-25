@@ -170,3 +170,54 @@ test('midnight moves to the left and 06:00 advances one slot',()=>{
   const after=ui.rollingSlots(s,'2026-10-22T21:00:00Z');
   assert.equal(after[0].date,'2026-10-23');assert.equal(after[0].current,true);assert.equal(after[4].date,'2026-10-24');assert.equal(after[4].sampleHour,null);
 });
+
+
+// Mock forecast snapshots: these exercise the proposed display policy, not the
+// accuracy of either provider versus an unobserved in-game weather event.
+const precipitationNow='2026-12-26T07:30:00Z'; // 16:30 JST
+function precipitationFixtures(primary='snow',comparison='rain'){
+  const start=Date.parse('2026-12-26T12:00:00Z');
+  const names={rain:'雨',snow:'雪',clear:'晴れ',meteor:'流星'};
+  const five={version:2,timeZone:'Asia/Tokyo',checkedAt:'2026-12-26T01:00:00Z',slots:Array.from({length:5},(_,i)=>{
+    const p=new Date(start+i*6*3600000);return {date:p.toISOString().slice(0,10),hour:p.getUTCHours(),category:primary,label:names[primary]};
+  })};
+  const hourly={version:2,timeZone:'Asia/Tokyo',date:'2026-12-26',checkedAt:'2026-12-26T06:00:00Z',hours:Array.from({length:8},(_,i)=>({hour:16+i,category:comparison,label:names[comparison]}))};
+  return {five,hourly};
+}
+test('rain vs snow: correct today-only and preserve future slots and stored source data',()=>{
+  const ui=uiContext.HeartopiaCalendar;
+  for(const [a,b] of [['snow','rain'],['rain','snow']]){
+    const {five,hourly}=precipitationFixtures(a,b),before=JSON.stringify({five,hourly});
+    const rows=ui.rollingSlots(five,precipitationNow,hourly),corrected=b==='rain'?'雨':'雪',original=a==='rain'?'雨':'雪';
+    assert.deepEqual(Array.from(rows,x=>x.label),[corrected,corrected,original,original,original]);
+    assert.equal(rows[0].source,'thgl-today'); assert.equal(rows[2].source,undefined);
+    assert.equal(JSON.stringify({five,hourly}),before);
+    assert.ok(ui.publicHtml(five,precipitationNow,true,hourly).includes('TH.GLの当日時間別予報と照合 '+corrected));
+  }
+});
+test('rain vs snow: fail safely for stale/future, wrong-date, partial, mixed, absent or invalid comparison',()=>{
+  const ui=uiContext.HeartopiaCalendar,{five,hourly}=precipitationFixtures();
+  const mixed={...hourly,hours:hourly.hours.map(h=>h.hour===17||h.hour===19?{...h,category:'snow',label:'雪'}:h)};
+  const partial={...hourly,hours:hourly.hours.slice(1,-1)};
+  for(const h of [null,{...hourly,date:'2026-12-25'},{...hourly,checkedAt:'2026-12-25T00:00:00Z'},{...hourly,checkedAt:'2026-12-26T08:00:00Z'},mixed,partial,{...hourly,timeZone:'UTC'}]){
+    const rows=ui.rollingSlots(five,precipitationNow,h);assert.ok(rows.every(r=>r.label==='雪'&&r.source===undefined));
+  }
+});
+test('rain vs snow: do not alter clear, meteor, or already matching precipitation',()=>{
+  const ui=uiContext.HeartopiaCalendar;
+  for(const [a,b,label] of [['clear','rain','晴れ'],['meteor','snow','流星'],['rain','rain','雨'],['snow','clear','雪']]){
+    const {five,hourly}=precipitationFixtures(a,b);assert.ok(ui.rollingSlots(five,precipitationNow,hourly).every(r=>r.label===label&&r.source===undefined));
+  }
+});
+test('rain vs snow: real UI state uses both public projections, without posting or changing either cache',async()=>{
+  const {five,hourly}=precipitationFixtures();
+  class MockDate extends Date{constructor(...args){super(...(args.length?args:[precipitationNow]));}}
+  const cache=new Map(),calls=[];
+  const ctx=vm.createContext({Date:MockDate,URL,localStorage:{getItem:k=>cache.get(k)||null,setItem:(k,v)=>cache.set(k,v),removeItem:k=>cache.delete(k)},document:{hidden:false,addEventListener(){}},setInterval:()=>0,fetch:async(url,opts)=>{calls.push({url:String(url),opts});return {ok:true,json:async()=>({ok:true,enabled:true,calendar:hourly,fiveSlots:five})};}});
+  vm.runInContext(fs.readFileSync(new URL('../assets/weather-calendar-today-ui.js',import.meta.url),'utf8'),ctx);
+  const ui=ctx.HeartopiaCalendar;let loaded;const done=new Promise(r=>{loaded=r;});let count=0;
+  ui.start({apiUrl:'https://example.invalid/api',onChange(){if(++count===2)loaded();}});await done;
+  const html=ui.slotsHtml(new MockDate());assert.ok(html.includes('TH.GLの当日時間別予報と照合 雨'));assert.ok(html.includes('weatherLineLabel">雨'));assert.ok(html.includes('weatherLineLabel">雪'));
+  assert.equal(calls.length,1);assert.match(calls[0].url,/action=getWeatherCalendar&fiveSlots=rolling/);assert.equal(calls[0].opts.method,undefined);
+  assert.deepEqual(JSON.parse(cache.get('heartopiaWeatherFive:v2')),five);assert.deepEqual(JSON.parse(cache.get('heartopiaWeatherToday:v2')),hourly);
+});

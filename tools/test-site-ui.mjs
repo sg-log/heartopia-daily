@@ -216,17 +216,17 @@ async function runScenario(width,height,label){
 
     await page.locator('.siteHeaderNav button[data-tab="puzzles"]').click();
     assert.equal(await page.locator('#puzzles').isVisible(),true,'puzzles tab opens');
-    assert.equal(await page.locator('#siteFooter').isVisible(),false,'About link hidden on puzzle view');
+    assert.equal(await page.locator('#siteFooter').isVisible(),true,'About link remains accessible on puzzle view');
     assert.equal(new URL(page.url()).hash,'#puzzles');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.locator('#puzzles').waitFor({state:'visible',timeout:15000});
-    assert.equal(await page.locator('#siteFooter').isVisible(),false,'About stays hidden after reloading puzzles');
+    assert.equal(await page.locator('#siteFooter').isVisible(),true,'About stays accessible after reloading puzzles');
     await page.locator('.siteHeaderNav button[data-tab="today"]').click();
     await page.locator('#today').waitFor({state:'visible'});
     await page.locator('#aboutFooterLink').click();
     await page.locator('#about').waitFor({state:'visible'});
     assert.equal(await page.locator('#siteFooter').isVisible(),false,'About footer hidden while About panel is open');
-    assert.equal(await page.locator('#about a[href="?admin=1"]').count(),1,'admin link remains inside About');
+    assert.equal(await page.locator('#about a[href="?admin=1"]').count(),0,'About has no public admin link');
     await page.locator('.siteHeaderNav button[data-tab="today"]').click();
     await page.locator('#today').waitFor({state:'visible'});
     assert.equal(await page.locator('#siteFooter').isVisible(),true,'About link returns with TOP');
@@ -234,7 +234,8 @@ async function runScenario(width,height,label){
     await page.locator('.siteHeaderNav a[href="codes.html"]').click();
     await page.locator('#giftCodeList .giftCard').first().waitFor({state:'visible'});
     assert.equal(new URL(page.url()).pathname,'/codes.html');
-    assert.equal(await page.locator('#siteFooter').count(),0,'About link absent from gift codes page');
+    assert.equal(await page.locator('#siteFooter').count(),0,'homepage footer is absent from gift codes page');
+    assert.equal(await page.locator('footer.privacyTools a[href="./#about"]').isVisible(),true,'gift codes page links to About');
     const giftNav=await page.locator('.siteHeaderNav').evaluate(el=>{
       const style=getComputedStyle(el);
       return {background:style.backgroundColor,border:style.borderTopWidth,shadow:style.boxShadow};

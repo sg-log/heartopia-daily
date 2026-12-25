@@ -44,33 +44,50 @@
     return groups;
   }
   const creditHtml=()=>`<p class="weatherAttribution">時間別予報：<a href="${creditUrl}" target="_blank" rel="noopener noreferrer" title="翌日以降の時間別予報（TH.GL）">Weather forecast by TH.GL</a></p>`;
-  function rollingSlots(s,now){
+  // Only the authorized today-only hourly projection may refine precipitation.
+  // Keep the independent five-slot source whenever the comparison is stale,
+  // incomplete, mixed, or concerns a different date/weather category.
+  function precipitationCorrection(fact,date,hour,now,comparison){
+    if(!['rain','snow'].includes(fact?.category)||!valid(comparison))return null;
+    const t=jst(now),age=new Date(now).getTime()-Date.parse(comparison.checkedAt);
+    if(date!==t.date||comparison.date!==date||age<0||age>18*3600000)return null;
+    const start=Math.max(hour,t.hour),end=hour+6;
+    if(start>=end)return null;
+    const hours=comparison.hours.filter(h=>h.hour>=start&&h.hour<end);
+    if(hours.length!==end-start||hours.some((h,i)=>h.hour!==start+i))return null;
+    const category=hours[0].category;
+    if(!['rain','snow'].includes(category)||category===fact.category||!hours.every(h=>h.category===category))return null;
+    return {category,label:category==='rain'?'雨':'雪',source:'thgl-today'};
+  }
+  function rollingSlots(s,now,comparison=null){
     const t=jst(now),start=currentSlotTime(now),five=currentFive(s,now),hourly=valid(s)&&s.date===t.date;
     return Array.from({length:5},(_,i)=>{
       const point=new Date(start+i*sixHours),date=point.toISOString().slice(0,10),hour=point.getUTCHours();
       const current=i===0,sampleHour=!five&&current?t.hour:hour;
-      const fact=five?s.slots.find(p=>p.date===date&&p.hour===hour):
+      const original=five?s.slots.find(p=>p.date===date&&p.hour===hour):
         hourly&&date===t.date?s.hours.find(h=>h.hour===sampleHour):null;
+      const correction=five?precipitationCorrection(original,date,hour,now,comparison):null;
+      const fact=correction||original;
       if(!fact?.category)return {date,hour,current,sampleHour:null,icon:'—',label:''};
       const icon=fact.category==='clear'&&(sampleHour<6||sampleHour>=18)?'🌙':icons[fact.category];
       const label=five?fact.label:fact.category==='meteor'?'流星':fact.label==='晴'?'晴れ':fact.label;
-      return {date,hour,current,sampleHour,icon,label};
+      return {date,hour,current,sampleHour,icon,label,...(correction?{source:correction.source}:{})};
     });
   }
-  function slotRowsHtml(s,now,showMissing){
+  function slotRowsHtml(s,now,showMissing,comparison=null){
     if(!showMissing&&!current(s,now)&&!currentFive(s,now))return '';
     const old=new Date(now)-Date.parse(s?.checkedAt)>72*3600000;
-    return `<div class="weatherNow"><div class="weatherSlotList weatherHourlySlots">${rollingSlots(s,now).map(g=>{
+    return `<div class="weatherNow"><div class="weatherSlotList weatherHourlySlots">${rollingSlots(s,now,comparison).map(g=>{
       const start=String(g.hour).padStart(2,'0');
-      const detail=g.sampleHour===null?'予報データなし':validFive(s)?'6時間帯の予報 '+g.label:String(g.sampleHour).padStart(2,'0')+':00時点の予報 '+g.label;
+      const detail=g.sampleHour===null?'予報データなし':g.source==='thgl-today'?'TH.GLの当日時間別予報と照合 '+g.label:validFive(s)?'6時間帯の予報 '+g.label:String(g.sampleHour).padStart(2,'0')+':00時点の予報 '+g.label;
       return `<div class="weatherLine${g.current?' current':''}"${g.current?' aria-current="time"':''} title="日本時間 ${escape(g.date)} ${start}:00 / ${escape(detail)}">
         <div class="weatherLineTime">${start}</div><div class="weatherLineText">${g.icon}</div><div class="weatherLineLabel">${escape(g.label)}</div>
       </div>`;
     }).join('')}</div></div>${old?'<p class="small">保存済みの予報を表示しています。</p>':''}`;
   }
-  function publicHtml(s,now,showMissing){const rows=slotRowsHtml(s,now,showMissing);return rows?rows+creditHtml():'';}
-  const slotsHtml=(now=new Date())=>slotRowsHtml(preferred(now),now,enabled);
-  function html(now=new Date()){return publicHtml(preferred(now),now,enabled)||`<p class="small">今日の時間別予報を取得できませんでした。</p>${creditHtml()}`;}
+  function publicHtml(s,now,showMissing,comparison=null){const rows=slotRowsHtml(s,now,showMissing,comparison);return rows?rows+creditHtml():'';}
+  const slotsHtml=(now=new Date())=>slotRowsHtml(preferred(now),now,enabled,snapshot);
+  function html(now=new Date()){return publicHtml(preferred(now),now,enabled,snapshot)||`<p class="small">今日の時間別予報を取得できませんでした。</p>${creditHtml()}`;}
   function start(options){
     let busy=false,reloadAfterBoundary=false,clock=currentSlotTime(new Date());
     try{const s=JSON.parse(localStorage.getItem(cacheKey));if(valid(s)&&s.date===jst(new Date()).date){snapshot=s;enabled=true;}}catch(_){}
