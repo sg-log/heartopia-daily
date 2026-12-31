@@ -11,7 +11,8 @@ function fiveGameDate_(now) {
 
 function fiveConfigured_() {
   const c=calendarRead_(WEATHER_FIVE_CONFIG_KEY);
-  return c && c.enabled===true && c.calendarYear===2026 &&
+  // Keep the existing configuration; its legacy calendarYear is not a year lock.
+  return c && c.enabled===true &&
     typeof c.sourceUrl==='string' && /^https:\/\/[a-z0-9][a-z0-9.-]*\/calendar$/i.test(c.sourceUrl) ? c : null;
 }
 
@@ -21,17 +22,21 @@ function fiveParse_(html,firstDate,year,checkedAt) {
   const match=re.exec(html);
   if(!match||re.exec(html))throw Error('Forecast JSON is missing or ambiguous');
   const p=JSON.parse(match[1]);
-  let sourceYear=p.y;
-  if(!Object.prototype.hasOwnProperty.call(p,'y')){
-    // The yearless payload still has a dated calendar heading. Require one exact
-    // heading; unrelated years in page copy must never authorize a forecast.
-    const yearRe=/<b\b(?=[^>]*\sid=["']yr["'])[^>]*>([\s\S]*?)<\/b\s*>/gi;
-    const heading=yearRe.exec(html);
-    if(!heading||yearRe.exec(html)||!/^\s*\d{4}\s*$/.test(heading[1]))throw Error('Unconfirmed forecast schema or year');
-    sourceYear=Number(heading[1].trim());
-  }
-  if(sourceYear!==year||year!==2026||firstDate.slice(0,4)!==String(year)||!Array.isArray(p.cal)||p.cal.length!==366||!p.wd||!p.wnt)throw Error('Unconfirmed forecast schema or year');
+  // Match the year validation already used by the weekly calendar reader.
   calendarDate_(firstDate);
+  const yearRe=/<b\b(?=[^>]*\sid=["']yr["'])[^>]*>([\s\S]*?)<\/b\s*>/gi;
+  const heading=yearRe.exec(html);
+  if(heading&&(yearRe.exec(html)||!/^\s*20\d{2}\s*$/.test(heading[1])))throw Error('Unconfirmed forecast schema or year');
+  const sourceYear=Object.prototype.hasOwnProperty.call(p,'y')?p.y:Number(heading&&heading[1].trim());
+  const nextYear=Number(calendarAddDays_(firstDate,1).slice(0,4));
+  if(!Number.isInteger(sourceYear)||sourceYear<2026||sourceYear>2099||
+    firstDate.slice(0,4)!==String(year)||(sourceYear!==year&&sourceYear!==nextYear)||
+    heading&&Number(heading[1].trim())!==sourceYear||
+    !Array.isArray(p.cal)||p.cal.length!==366||!p.wd||!p.wnt)throw Error('Unconfirmed forecast schema or year');
+  // Annual reuse must be explicitly supported by the publisher's visible text.
+  const visible=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
+  const recurrenceConfirmed=/same\s+calendar\s+repeats\s+every\s+year/i.test(visible);
+  if(sourceYear!==year&&!recurrenceConfirmed)throw Error('Unconfirmed forecast year rollover');
   const byDay={};
   p.cal.forEach(function(row){
     if(!Array.isArray(row)||row.length!==4||!Number.isInteger(row[0])||!Number.isInteger(row[1]))throw Error('Invalid forecast day');
@@ -52,7 +57,7 @@ function fiveParse_(html,firstDate,year,checkedAt) {
   const days=[];
   for(let i=0;i<8;i++){
     const date=calendarAddDays_(firstDate,i);
-    if(date.slice(0,4)!==String(year))break; // No assumed annual repetition.
+    if(date.slice(0,4)!==String(sourceYear)&&!recurrenceConfirmed)break; // No assumed annual repetition.
     const row=byDay[date.slice(5)];if(!row)throw Error('Forecast date is missing');
     const slots=row[2].map(function(base,index){
       const events=row[3].slice(index*6,index*6+6).map(special);
@@ -63,14 +68,23 @@ function fiveParse_(html,firstDate,year,checkedAt) {
     days.push({date:date,slots:slots});
   }
   if(!Number.isFinite(Date.parse(checkedAt)))throw Error('Invalid retrieval time');
-  return {version:1,calendarYear:year,checkedAt:new Date(checkedAt).toISOString(),days:days};
+  return {version:1,calendarYear:sourceYear,recurrenceConfirmed:recurrenceConfirmed,checkedAt:new Date(checkedAt).toISOString(),days:days};
+}
+
+// The cache retains the source year's provenance. A legacy cache without
+// explicit recurrence evidence must never expose rows from a different year.
+function fiveCacheDay_(snapshot,date) {
+  const year=Number(date.slice(0,4));
+  if(!Number.isInteger(snapshot.calendarYear)||snapshot.calendarYear<2026||snapshot.calendarYear>2099)return null;
+  if(year!==snapshot.calendarYear&&!(snapshot.recurrenceConfirmed===true&&Math.abs(year-snapshot.calendarYear)===1))return null;
+  return snapshot.days.find(function(d){return d&&d.date===date;});
 }
 
 function fivePoints_(snapshot,now) {
   const date=fiveGameDate_(now);
   return [6,12,18,24,30].map(function(offset){
     const point=new Date(calendarDate_(date).getTime()+offset*3600000),day=point.toISOString().slice(0,10),hour=point.getUTCHours();
-    const row=snapshot.days.find(function(d){return d.date===day;});
+    const row=fiveCacheDay_(snapshot,day);
     if(!row||!row.slots[hour/6])throw Error('Five-slot cache does not cover the game day');
     return {date:day,hour:hour,category:row.slots[hour/6]};
   });
@@ -101,10 +115,13 @@ function fiveCompare_(snapshot,now) {
 function fiveRefresh_() {
   const config=fiveConfigured_();if(!config)return {ok:false,status:'source-not-enabled'};
   const now=new Date(),saved=calendarRead_(WEATHER_FIVE_CACHE_KEY);
-  if(saved&&Date.parse(saved.checkedAt)>now.getTime()-3600000)return {ok:true,status:'cached'};
+  if(saved&&Date.parse(saved.checkedAt)>now.getTime()-3600000){
+    try{fivePoints_(saved,now);return {ok:true,status:'cached'};}catch(_){}
+  }
   const r=UrlFetchApp.fetch(config.sourceUrl,{muteHttpExceptions:true,followRedirects:false});
   if(r.getResponseCode()!==200)throw Error('Five-slot source did not return HTTP 200');
-  const snapshot=fiveParse_(r.getContentText(),fiveGameDate_(now),config.calendarYear,now.toISOString());
+  const gameDate=fiveGameDate_(now);
+  const snapshot=fiveParse_(r.getContentText(),gameDate,Number(gameDate.slice(0,4)),now.toISOString());
   const comparison=fiveCompare_(snapshot,now);
   calendarWrite_('WEATHER_FIVE_COMPARISON',comparison);
   if(comparison.status==='mismatch'){
@@ -124,11 +141,11 @@ function fivePublic_(rolling) {
   const labels=WEATHER_FIVE_LABELS;
   const now=new Date();
   if(rolling){
-    if(s.calendarYear!==config.calendarYear||!Number.isFinite(Date.parse(s.checkedAt)))return null;
+    if(!Number.isInteger(s.calendarYear)||s.calendarYear<2026||s.calendarYear>2099||!Number.isFinite(Date.parse(s.checkedAt)))return null;
     const t=calendarJst_(now),start=calendarDate_(t.date).getTime()+Math.floor(t.hour/6)*6*3600000;
     const slots=Array.from({length:5},function(_,i){
       const point=new Date(start+i*6*3600000),date=point.toISOString().slice(0,10),hour=point.getUTCHours();
-      const row=date.slice(0,4)===String(config.calendarYear)&&s.days.find(function(d){return d&&d.date===date;});
+      const row=fiveCacheDay_(s,date);
       const category=row&&Array.isArray(row.slots)?row.slots[hour/6]:null;
       return typeof category==='string'&&Object.prototype.hasOwnProperty.call(labels,category)?
         {date:date,hour:hour,category:category,label:labels[category]}:{date:date,hour:hour};

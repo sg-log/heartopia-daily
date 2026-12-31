@@ -235,3 +235,61 @@ test('failed delivery retries and a later parse error never repeats stale foreca
   s.response('no data');s.now('2026-10-22T23:01:00Z');s.c.runFiveWeatherScheduler();
   assert.equal(s.posts().length,3);assert.doesNotMatch(s.posts()[2].content,/Tidebell|TH.GL/);
 });
+
+const repeating=p=>'<p>The same calendar repeats every year.</p>'+html(p);
+
+test('year-end 08 JST refresh and rolling display recover Jan 1 00/06/12 with explicit source recurrence',()=>{
+  const s=setup();s.enable();s.now('2026-12-30T23:04:00Z');
+  const p=fixture();p.cal.find(r=>r[0]===1&&r[1]===1)[2]=[1,2,3,1];
+  p.cal.find(r=>r[0]===1&&r[1]===1)[3].fill(107,0,6);
+  s.response(repeating(p));s.c.runFiveWeatherScheduler();
+  assert.equal(s.props.has('WEATHER_FIVE_LAST_ERROR'),false);
+  const cache=JSON.parse(s.props.get('WEATHER_FIVE_CACHE'));
+  assert.equal(cache.calendarYear,2026);assert.equal(cache.recurrenceConfirmed,true);
+  assert.equal(cache.days.length,8);assert.equal(cache.days.at(-1).date,'2027-01-07');
+  s.now('2026-12-31T06:52:00Z');
+  assert.deepEqual(plain(s.c.fivePublic_(true).slots).map(x=>[x.date,x.hour,x.category]),[
+    ['2026-12-31',12,'clear'],['2026-12-31',18,'clear'],['2027-01-01',0,'meteor'],['2027-01-01',6,'rain'],['2027-01-01',12,'rainbow']
+  ]);
+  assert.equal(s.history.length,8);
+});
+
+test('after midnight before 06 JST accepts the next-year source only with explicit recurrence',()=>{
+  const s=setup();s.enable();s.now('2026-12-31T18:00:00Z');
+  const p={...fixture(),y:2027};
+  s.response(p);assert.throws(()=>s.c.fiveRefresh_(),/year/);
+  s.response(repeating(p));assert.equal(s.c.fiveRefresh_().status,'updated');
+  assert.equal(s.c.fivePublic_().gameDate,'2026-12-31');
+  assert.equal(s.c.fivePublic_(true).slots[0].date,'2027-01-01');
+});
+
+test('2027 and later years refresh without editing legacy configuration; stale year fails closed',()=>{
+  const s=setup();s.enable();s.now('2026-12-31T23:04:00Z');
+  s.response(repeating(fixture()));assert.throws(()=>s.c.fiveRefresh_(),/year/);
+  s.response({...fixture(),y:2027});assert.equal(s.c.fiveRefresh_().status,'updated');
+  assert.equal(s.c.fivePublic_().gameDate,'2027-01-01');
+  assert.ok(plain(s.c.fivePublic_(true).slots).every(x=>x.category));
+  assert.equal(JSON.parse(s.props.get('WEATHER_FIVE_CONFIG')).calendarYear,2026);
+  s.now('2028-02-28T23:04:00Z');s.response({...fixture(),y:2028});
+  assert.equal(s.c.fiveRefresh_().status,'updated');
+  assert.equal(s.c.fivePublic_().gameDate,'2028-02-29');
+  const before=s.props.get('WEATHER_FIVE_CACHE');
+  s.now('2028-02-29T10:00:00Z');s.response(repeating({...fixture(),y:2027}));
+  assert.throws(()=>s.c.fiveRefresh_(),/year/);assert.equal(s.props.get('WEATHER_FIVE_CACHE'),before);
+});
+
+test('inconsistent year or recurrence only in a script cannot authorize next-year data',()=>{
+  const s=setup();s.enable();s.now('2026-12-30T23:04:00Z');
+  s.response('<b id="yr">2027</b>'+repeating(fixture()));assert.throws(()=>s.c.fiveRefresh_(),/year/);
+  s.response('<script>const x="same calendar repeats every year";</script>'+html(fixture()));
+  assert.throws(()=>s.c.fiveRefresh_(),/cover/);
+  assert.equal(s.props.has('WEATHER_FIVE_CACHE'),false);
+});
+
+test('fresh but truncated legacy cache cannot suppress a year-end recovery',()=>{
+  const s=setup();s.enable();s.now('2026-12-30T23:04:00Z');
+  const legacy=s.c.fiveParse_(html(fixture()),'2026-12-31',2026,'2026-12-30T23:00:00Z');
+  s.props.set('WEATHER_FIVE_CACHE',JSON.stringify(legacy));s.response(repeating(fixture()));
+  assert.equal(s.c.fiveRefresh_().status,'updated');
+  assert.ok(plain(s.c.fivePublic_(true).slots).every(x=>x.category));
+});
