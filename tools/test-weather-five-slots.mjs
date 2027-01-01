@@ -293,3 +293,37 @@ test('fresh but truncated legacy cache cannot suppress a year-end recovery',()=>
   assert.equal(s.c.fiveRefresh_().status,'updated');
   assert.ok(plain(s.c.fivePublic_(true).slots).every(x=>x.category));
 });
+
+test('the static yearless Tidebell heading remains 2026 on Jan 1 but fresh annual facts are correctly dated 2027+',()=>{
+  const s=setup();s.enable();
+  const p=fixture();delete p.y;
+  const page='<b id="yr">2026</b>'+repeating(p);
+  for(const [time,gameYear,gameDate] of [
+    ['2026-12-31T23:04:00Z',2027,'2027-01-01'],
+    ['2027-12-31T23:04:00Z',2028,'2028-01-01'],
+    ['2028-02-28T23:04:00Z',2028,'2028-02-29'],
+    ['2030-12-31T23:04:00Z',2031,'2031-01-01']
+  ]){
+    s.now(time);s.response(page);s.c.runFiveWeatherScheduler();
+    const a=JSON.parse(s.props.get('WEATHER_FIVE_CACHE'));
+    assert.equal(a.calendarYear,gameYear);assert.equal(a.sourceYear,2026);
+    assert.equal(s.c.fivePublic_().gameDate,gameDate);
+    assert.ok(plain(s.c.fivePublic_(true).slots).every(x=>x.category));
+    assert.equal(s.props.has('WEATHER_FIVE_LAST_ERROR'),false);
+  }
+});
+test('static old heading without annual recurrence, missing/invalid heading, future heading, or explicit stale year fails closed',()=>{
+  const s=setup();s.enable();s.now('2027-01-01T04:00:00Z');
+  const p=fixture();delete p.y;
+  const valid='<b id="yr">2026</b>'+repeating(p);s.response(valid);s.c.fiveRefresh_();
+  const saved=s.props.get('WEATHER_FIVE_CACHE');s.now('2027-01-01T10:00:00Z');
+  for(const invalid of [
+    '<b id="yr">2026</b>'+html(p),
+    repeating(p),
+    '<b id="yr">2030</b>'+repeating(p),
+    repeating({...p,y:2026}),
+    '<b id="yr">2026</b>'+repeating({...p,cal:p.cal.slice(0,-1)})
+  ]){
+    s.response(invalid);assert.throws(()=>s.c.fiveRefresh_());assert.equal(s.props.get('WEATHER_FIVE_CACHE'),saved);
+  }
+});
