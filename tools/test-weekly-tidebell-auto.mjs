@@ -28,8 +28,30 @@ test('week crosses into 2027 with explicit recurrence and never assumes unconfir
   assert.equal(w.days[5].date,'2027-01-01');assert.ok(w.days[5].hold);
   assert.equal(w.days[6].date,'2027-01-02');assert.deepEqual(w.days[6].weather,['晴']);
   assert.throws(()=>sourceWeek(page(fixture(),2026,false),'2026-12-26'),/rollover/);
-  assert.throws(()=>sourceWeek(page(),'2027-01-01'),/stale/);
+  const january=sourceWeek(page(),'2027-01-01');
+  assert.equal(january.sourceYear,2026);
+  assert.equal(january.days[6].date,'2027-01-08');
+  assert.deepEqual(january.days[6].weather,['晴']);
+  assert.throws(()=>sourceWeek(page(fixture(),2026,false),'2027-01-01'),/stale/);
   assert.equal(sourceWeek(page(fixture(),2027),'2027-01-01').sourceYear,2027);
+});
+test('yearless recurring calendar works in later years and across leap day',()=>{
+  const w=sourceWeek(page(),'2032-02-27');
+  assert.equal(w.sourceYear,2026);
+  assert.deepEqual(w.days.map(x=>x.date),['2032-02-28','2032-02-29','2032-03-01','2032-03-02','2032-03-03','2032-03-04','2032-03-05']);
+  assert.ok(w.days.every(x=>x.weather.join('')==='晴'));
+  const nonLeap=sourceWeek(page(),'2027-02-27');
+  assert.equal(nonLeap.days[1].date,'2027-03-01');
+});
+test('old dated editions, incomplete annual templates and future headings fail closed',()=>{
+  const dated=fixture();dated.y=2026;
+  assert.throws(()=>sourceWeek(page(dated,2026,true),'2027-01-01'),/stale/);
+  const incomplete=fixture();incomplete.cal.pop();
+  assert.throws(()=>sourceWeek(page(incomplete),'2027-01-01'),/schema/);
+  const duplicate=fixture();duplicate.cal[0]=duplicate.cal[1];
+  assert.throws(()=>sourceWeek(page(duplicate),'2027-01-01'),/duplicate/);
+  assert.throws(()=>sourceWeek(page(fixture(),2028),'2027-01-01'),/stale/);
+  assert.throws(()=>sourceWeek(page(fixture(),2026,false)+'<script>const x="same calendar repeats every year"</script>','2027-01-01'),/stale/);
 });
 test('weekly priority is validated: rainbow, rain/snow equivalence, dual meteor, aurora ignored',()=>{
   const p=fixture(),get=(m,d)=>p.cal.find(r=>r[0]===m&&r[1]===d);
@@ -53,10 +75,10 @@ test('reject malformed source, duplicate data, wrong year and fabricated recurre
   const explicit=fixture();explicit.y=2027;assert.throws(()=>sourceWeek(page(explicit),'2026-12-26'),/inconsistent/);
   assert.throws(()=>sourceWeek(page(fixture(),2026,false)+'<script>const x="same calendar repeats every year"</script>','2026-12-26'),/rollover/);
 });
-function setup({conflict=false,postCorrupt=false,source=page(),robots='User-agent: *\nAllow: /',robotsStatus=200}={}){
-  const current=empty();current.week1=[conflict?'雨':'虹'];current.week5=['雨','流星群'];
-  const records=[{baseDate:'2026-12-26',weeks:current}];
-  let posts=0;const requests=[];
+function setup({conflict=false,postCorrupt=false,source=page(),robots='User-agent: *\nAllow: /',robotsStatus=200,baseDate='2026-12-26',initialWeeks}={}){
+  const current=initialWeeks||empty();if(!initialWeeks){current.week1=[conflict?'雨':'虹'];current.week5=['雨','流星群'];}
+  const records=[{baseDate,weeks:current}];
+  let posts=0;const requests=[];const postedUpdates=[];
   const fetchFn=async(url,opts={})=>{
     requests.push({url,method:opts.method||'GET'});
     if(url==='https://tidebell.com/robots.txt')return new Response(robots,{status:robotsStatus});
@@ -66,7 +88,7 @@ function setup({conflict=false,postCorrupt=false,source=page(),robots='User-agen
     if(action==='approved')return Response.json({ok:true,reports:[]});
     if(opts.method==='POST'){
       posts++;const body=JSON.parse(opts.body);
-      assert.equal(body.action,'saveWeeklyForecast');assert.equal(body.baseDate,'2026-12-26');assert.equal(body.adminKey,'mock-secret');
+      assert.equal(body.action,'saveWeeklyForecast');assert.equal(body.baseDate,baseDate);postedUpdates.push(body.updates);assert.equal(body.adminKey,'mock-secret');
       assert.deepEqual(body.expected,current);
       for(const row of body.updates){const i=(Date.parse(row.date)-Date.parse(body.baseDate))/86400000;current['week'+i]=Array.isArray(row.weather)?row.weather:[row.weather];}
       if(postCorrupt)current.week1=['雨'];
@@ -74,7 +96,7 @@ function setup({conflict=false,postCorrupt=false,source=page(),robots='User-agen
     }
     throw Error('Unexpected request');
   };
-  return {fetchFn,records,requests,posts:()=>posts};
+  return {fetchFn,records,requests,postedUpdates,posts:()=>posts};
 }
 test('preview performs GET only, identifies missing and held days and historical matches',async()=>{
   const s=setup(),result=await execute({now,fetchFn:s.fetchFn});
@@ -98,6 +120,14 @@ test('auto fills only unregistered supported days via weekly bridge, preserves h
   assert.deepEqual(s.records[0].weeks.week1,['虹']);assert.deepEqual(s.records[0].weeks.week5,['雨','流星群']);assert.deepEqual(s.records[0].weeks.week6,[]);
   const again=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
   assert.equal(again.status,'held-no-write');assert.equal(s.posts(),1);
+});
+test('Jan 1 automatic recovery fills only Jan 8 without overwriting Jan 2–7',async()=>{
+  const current=empty();for(let i=1;i<=6;i++)current['week'+i]=['晴'];
+  const s=setup({baseDate:'2027-01-01',initialWeeks:current});
+  const result=await execute({now:'2027-01-01T03:00:00Z',fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});
+  assert.equal(result.status,'saved');assert.equal(result.verified,true);
+  assert.deepEqual(s.postedUpdates,[[{date:'2027-01-08',weather:'晴'}]]);
+  assert.deepEqual(s.records[0].weeks,Object.fromEntries(Array.from({length:7},(_,i)=>['week'+(i+1),['晴']])));
 });
 test('independent verification detects unexpected changes to previously registered days',async()=>{
   const s=setup({postCorrupt:true}),r=await execute({now,fetchFn:s.fetchFn,apply:true,authorized:true,sourcePublicFactsReviewed:true,adminKey:'mock-secret'});

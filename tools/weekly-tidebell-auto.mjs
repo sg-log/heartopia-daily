@@ -28,11 +28,15 @@ function parseCalendar(html,baseDate){
   const sourceYear=Object.hasOwn(p,'y')?p.y:Number(heading?.[1]?.trim());
   if(!Number.isInteger(sourceYear)||sourceYear<2026||sourceYear>2099||heading&&Number(heading[1].trim())!==sourceYear)throw Error('Unconfirmed or inconsistent Tidebell year');
   const year=Number(baseDate.slice(0,4)),next=Number(plus(baseDate,1).slice(0,4));
-  if(sourceYear!==year&&sourceYear!==next)throw Error('Source calendar year is stale or unrelated');
   // The publisher explicitly describes its current calendar as recurring. Do
   // not roll across years from a dated snapshot without that source statement.
   const visible=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
   const repeats=/same\s+calendar\s+repeats\s+every\s+year/i.test(visible);
+  // An old display heading is not a dated edition when the JSON is yearless
+  // and the publisher explicitly confirms annual recurrence. The full 366-day
+  // schema and unique valid days below must still pass before projection.
+  const annualTemplate=!Object.hasOwn(p,'y')&&repeats&&sourceYear<year;
+  if(sourceYear!==year&&sourceYear!==next&&!annualTemplate)throw Error('Source calendar year is stale or unrelated');
   if(Number(plus(baseDate,7).slice(0,4))!==year&&!repeats)throw Error('Year rollover is not explicitly supported by the source');
   if(!Array.isArray(p.cal)||p.cal.length!==366||!p.wd||typeof p.wd!=='object'||!p.wnt||typeof p.wnt!=='object')throw Error('Unconfirmed Tidebell calendar schema');
   const byDay=new Map(),known=new Set([1,2,3,4,101,102,104,105,106,201,202,203,204,211,212,213,301,302,303,304,305,399]);
