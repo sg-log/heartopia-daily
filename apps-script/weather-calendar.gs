@@ -50,10 +50,27 @@ function parseCalendarHtml_(html) {
   return found[0];
 }
 
-function normalizeCalendar_(data, firstDate, calendarYear, checkedAt) {
+// TH.GL describes its forecast as a fixed calendar, and the verified /forecast
+// endpoint returns a complete yearless 366-day month/day template. Its rendered
+// calendar follows the real year; the HTML shell can have a stale/default year
+// (and localized text). Only this exact provider/schema may project into a new
+// year. An explicit edition/year field or an incomplete table cannot qualify.
+function calendarAnnualShape_(data) {
+  return !!(data && Array.isArray(data.calendar) && data.calendar.length===366 &&
+    Object.prototype.hasOwnProperty.call(data,'phases') &&
+    Object.keys(data).every(function(k){return ['calendar','types','phases'].includes(k);}) &&
+    data.calendar.every(function(row){return row && Object.keys(row).sort().join(',')==='d,h,m';}));
+}
+
+function calendarAnnualTemplate_(sourceUrl,data) {
+  return /^https:\/\/heartopia\.th\.gl\/(?:[a-z-]+\/)?forecast\/?(?:\?[^#]*)?$/i.test(sourceUrl) && calendarAnnualShape_(data);
+}
+
+function normalizeCalendar_(data, firstDate, calendarYear, checkedAt, annualTemplate) {
   calendarDate_(firstDate);
   if (!Number.isInteger(calendarYear) || calendarYear < 2026 || calendarYear > 2099) throw new Error('Forecast year is not confirmed');
   if (firstDate.slice(0,4) !== String(calendarYear)) throw new Error('Forecast year is outside the confirmed range');
+  if (annualTemplate===true&&!calendarAnnualShape_(data)) throw new Error('Unconfirmed annual forecast schema');
   if (!data || !Array.isArray(data.calendar) || !data.calendar.length || data.calendar.length > 366 || !data.types || Array.isArray(data.types)) throw new Error('Invalid forecast schema');
   const categories = ['clear','cloud','heat','petal','meteor','aurora','sunshower','rain','snow','rainbow'];
   const types = {};
@@ -78,8 +95,8 @@ function normalizeCalendar_(data, firstDate, calendarYear, checkedAt) {
   const days = [];
   for (let i = 0; i < 8; i++) {
     const date = calendarAddDays_(firstDate,i);
-    // Never assume that a yearless calendar repeats after the verified year.
-    if (date.slice(0,4) !== String(calendarYear)) break;
+    // Only the verified TH.GL annual template may cross the boundary.
+    if (date.slice(0,4) !== String(calendarYear) && annualTemplate!==true) break;
     const hours = byDay[date.slice(5)];
     if (!hours) throw new Error('Forecast is missing a required date');
     days.push({date:date, hours:hours});
@@ -124,12 +141,19 @@ function calendarRefresh_(force) {
   if (!config) return {ok:false, status:'source-not-enabled'};
   const now = new Date();
   const existing = calendarRead_(WEATHER_CALENDAR_APPROVED_KEY);
-  if (!force && existing && Date.parse(existing.checkedAt) > now.getTime()-3600000) return {ok:true,status:'cached',hash:existing.hash};
   const jst = calendarJst_(now);
   const firstDate = jst.hour < 6 ? calendarAddDays_(jst.date,-1) : jst.date;
+  // A pre-midnight cache without today's rows is not an eligible fresh cache.
+  if (!force && existing && Date.parse(existing.checkedAt) > now.getTime()-3600000 &&
+    Date.parse(existing.checkedAt)<=now.getTime() && Array.isArray(existing.days) &&
+    existing.days.some(function(d){return d.date===firstDate;}) &&
+    existing.days.some(function(d){return d.date===jst.date;})) return {ok:true,status:'cached',hash:existing.hash};
   const response = UrlFetchApp.fetch(config.sourceUrl, {muteHttpExceptions:true, followRedirects:false});
   if (response.getResponseCode() !== 200) throw new Error('Forecast source did not return HTTP 200');
-  const snapshot = normalizeCalendar_(parseCalendarHtml_(response.getContentText()),firstDate,config.calendarYear,now.toISOString());
+  const data=parseCalendarHtml_(response.getContentText());
+  const annualTemplate=calendarAnnualTemplate_(config.sourceUrl,data);
+  const year=annualTemplate?Number(firstDate.slice(0,4)):config.calendarYear;
+  const snapshot=normalizeCalendar_(data,firstDate,year,now.toISOString(),annualTemplate);
   snapshot.sourceUrl = config.sourceUrl;
   snapshot.hash = calendarHash_(snapshot);
   const approved = calendarRead_(WEATHER_CALENDAR_APPROVED_KEY);
