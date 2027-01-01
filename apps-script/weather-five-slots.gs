@@ -22,21 +22,27 @@ function fiveParse_(html,firstDate,year,checkedAt) {
   const match=re.exec(html);
   if(!match||re.exec(html))throw Error('Forecast JSON is missing or ambiguous');
   const p=JSON.parse(match[1]);
-  // Match the year validation already used by the weekly calendar reader.
+  // An explicit data year is an edition; a yearless annual table uses its
+  // heading only as the calendar's initial display year.
   calendarDate_(firstDate);
   const yearRe=/<b\b(?=[^>]*\sid=["']yr["'])[^>]*>([\s\S]*?)<\/b\s*>/gi;
   const heading=yearRe.exec(html);
   if(heading&&(yearRe.exec(html)||!/^\s*20\d{2}\s*$/.test(heading[1])))throw Error('Unconfirmed forecast schema or year');
-  const sourceYear=Object.prototype.hasOwnProperty.call(p,'y')?p.y:Number(heading&&heading[1].trim());
+  const explicitYear=Object.prototype.hasOwnProperty.call(p,'y');
+  const sourceYear=explicitYear?p.y:Number(heading&&heading[1].trim());
   const nextYear=Number(calendarAddDays_(firstDate,1).slice(0,4));
   if(!Number.isInteger(sourceYear)||sourceYear<2026||sourceYear>2099||
-    firstDate.slice(0,4)!==String(year)||(sourceYear!==year&&sourceYear!==nextYear)||
+    !Number.isInteger(year)||year<2026||year>2099||firstDate.slice(0,4)!==String(year)||
     heading&&Number(heading[1].trim())!==sourceYear||
     !Array.isArray(p.cal)||p.cal.length!==366||!p.wd||!p.wnt)throw Error('Unconfirmed forecast schema or year');
   // Annual reuse must be explicitly supported by the publisher's visible text.
   const visible=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
   const recurrenceConfirmed=/same\s+calendar\s+repeats\s+every\s+year/i.test(visible);
-  if(sourceYear!==year&&!recurrenceConfirmed)throw Error('Unconfirmed forecast year rollover');
+  // The server may retain a static prior-year heading even though the client
+  // shows the current year. Only the complete yearless, explicitly recurring
+  // template can do that. A mismatched explicit edition still fails closed.
+  const yearlessRecurring=!explicitYear&&recurrenceConfirmed&&sourceYear<=year;
+  if(sourceYear!==year&&(!(yearlessRecurring||sourceYear===nextYear)||!recurrenceConfirmed))throw Error('Unconfirmed forecast year rollover');
   const byDay={};
   p.cal.forEach(function(row){
     if(!Array.isArray(row)||row.length!==4||!Number.isInteger(row[0])||!Number.isInteger(row[1]))throw Error('Invalid forecast day');
@@ -68,10 +74,11 @@ function fiveParse_(html,firstDate,year,checkedAt) {
     days.push({date:date,slots:slots});
   }
   if(!Number.isFinite(Date.parse(checkedAt)))throw Error('Invalid retrieval time');
-  return {version:1,calendarYear:sourceYear,recurrenceConfirmed:recurrenceConfirmed,checkedAt:new Date(checkedAt).toISOString(),days:days};
+  return {version:1,calendarYear:year,sourceYear:sourceYear,recurrenceConfirmed:recurrenceConfirmed,checkedAt:new Date(checkedAt).toISOString(),days:days};
 }
 
-// The cache retains the source year's provenance. A legacy cache without
+// The cache uses the dated projection year and separately retains sourceYear.
+// A legacy cache without
 // explicit recurrence evidence must never expose rows from a different year.
 function fiveCacheDay_(snapshot,date) {
   const year=Number(date.slice(0,4));
