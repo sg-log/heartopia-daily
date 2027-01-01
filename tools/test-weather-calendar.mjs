@@ -221,3 +221,70 @@ test('rain vs snow: real UI state uses both public projections, without posting 
   assert.equal(calls.length,1);assert.match(calls[0].url,/action=getWeatherCalendar&fiveSlots=rolling/);assert.equal(calls[0].opts.method,undefined);
   assert.deepEqual(JSON.parse(cache.get('heartopiaWeatherFive:v2')),five);assert.deepEqual(JSON.parse(cache.get('heartopiaWeatherToday:v2')),hourly);
 });
+
+function annualGlFixture(){
+  const data=fixture();
+  data.phases={};
+  data.calendar=Array.from({length:366},(_,i)=>{
+    const d=new Date(Date.UTC(2028,0,1+i));
+    return {m:d.getUTCMonth()+1,d:d.getUTCDate(),h:Array(24).fill(1)};
+  });
+  data.calendar[0].h.fill(2,6,12);
+  return data;
+}
+function enableGl(s){
+  enable(s);
+  const config=JSON.parse(s.props.get('WEATHER_CALENDAR_CONFIG'));
+  config.sourceUrl='https://heartopia.th.gl/ja/forecast';
+  s.props.set('WEATHER_CALENDAR_CONFIG',JSON.stringify(config));
+}
+test('TH.GL yearless 366-day live schema updates Jan 1 using old approved configuration, and public data stays today-only',()=>{
+  const s=setup('2026-12-31T23:04:00Z');enableGl(s);s.setResponse(htmlFor(annualGlFixture()));
+  s.props.set('WEATHER_CALENDAR_LAST_ERROR',JSON.stringify({status:'refresh-failed'}));
+  s.props.set('WEATHER_CALENDAR_FAILURE_NOTIFIED','1');
+  s.props.set('DISCORD_WEBHOOK_URL','https://friend.invalid');
+  s.props.set('WEATHER_CALENDAR_PRIVATE_WEBHOOK_URL','https://private.invalid');
+  s.c.runCalendarWeatherScheduler();
+  const a=JSON.parse(s.props.get('WEATHER_CALENDAR_APPROVED'));
+  assert.equal(a.calendarYear,2027);assert.equal(a.days[0].date,'2027-01-01');assert.equal(a.days.at(-1).date,'2027-01-08');
+  assert.equal(s.c.calendarConfigured_().calendarYear,2026);
+  assert.equal(s.props.has('WEATHER_CALENDAR_LAST_ERROR'),false);
+  assert.equal(s.props.has('WEATHER_CALENDAR_FAILURE_NOTIFIED'),false);
+  const p=s.c.calendarPublic_();
+  assert.equal(p.date,'2027-01-01');assert.equal(p.hours[0].hour,8);assert.equal(p.hours[0].category,'rain');
+  assert.equal(p.hours.length,16);assert.equal(p.days,undefined);assert.equal(p.types,undefined);assert.equal(p.sourceUrl,undefined);
+  assert.equal(p.credit.url,'https://heartopia.th.gl/forecast');
+  assert.equal(s.requests.length,1);assert.equal(s.requests[0].url,'https://heartopia.th.gl/ja/forecast');
+});
+test('TH.GL annual template crosses December/January and covers a leap day without changing configured year',()=>{
+  for(const [time,date,last] of [
+    ['2027-12-31T01:00:00Z','2027-12-31','2028-01-07'],
+    ['2027-12-31T16:00:00Z','2027-12-31','2028-01-07'],
+    ['2028-02-28T23:00:00Z','2028-02-29','2028-03-07']
+  ]){
+    const s=setup(time);enableGl(s);s.setResponse(htmlFor(annualGlFixture()));assert.equal(s.c.calendarRefresh_().status,'updated');
+    const a=JSON.parse(s.props.get('WEATHER_CALENDAR_APPROVED'));assert.equal(a.days[0].date,date);assert.equal(a.days.at(-1).date,last);
+    assert.equal(s.c.calendarPublic_().date,s.c.calendarJst_(time).date);
+  }
+});
+test('TH.GL annual projection refuses incomplete, duplicate, unknown or explicitly dated data and non-TH.GL URLs',()=>{
+  const s=setup('2026-12-31T23:04:00Z');enableGl(s);s.setResponse(htmlFor(annualGlFixture()));s.c.calendarRefresh_();
+  const saved=s.props.get('WEATHER_CALENDAR_APPROVED');
+  for(const edit of [
+    d=>{d.calendar.pop();}, d=>{d.calendar[0]=d.calendar[1];}, d=>{d.calendar[0].h[0]=999;},
+    d=>{d.year=2026;}, d=>{d.calendar[0].year=2026;}, d=>{delete d.phases;}
+  ]){
+    const data=annualGlFixture();edit(data);s.setResponse(htmlFor(data));
+    assert.throws(()=>s.c.calendarRefresh_(true));assert.equal(s.props.get('WEATHER_CALENDAR_APPROVED'),saved);
+  }
+  const foreign=setup('2026-12-31T23:04:00Z');enable(foreign);foreign.setResponse(htmlFor(annualGlFixture()));
+  assert.throws(()=>foreign.c.calendarRefresh_(),/year/);
+});
+test('TH.GL midnight cache with yesterday only must not block new year refresh',()=>{
+  const s=setup('2026-12-31T15:04:00Z');enableGl(s);
+  const old=JSON.parse(JSON.stringify(s.c.normalizeCalendar_(annualGlFixture(),'2026-12-31',2026,'2026-12-31T14:55:00Z')));
+  s.props.set('WEATHER_CALENDAR_APPROVED',JSON.stringify(old));
+  assert.equal(s.c.calendarPublic_(),null);
+  s.setResponse(htmlFor(annualGlFixture()));assert.equal(s.c.calendarRefresh_().status,'updated');
+  assert.equal(s.c.calendarPublic_().date,'2027-01-01');assert.equal(s.c.calendarPublic_().hours.length,24);
+});
