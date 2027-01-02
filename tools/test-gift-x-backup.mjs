@@ -19,6 +19,37 @@ import {
 
 const invitation = JSON.parse(fs.readFileSync(new URL('./gift-invitation-fixture.json', import.meta.url), 'utf8'));
 const winter = JSON.parse(fs.readFileSync(new URL('./gift-winter-fixture.json', import.meta.url), 'utf8'));
+const newyear = JSON.parse(fs.readFileSync(new URL('./gift-newyear-fixture.json', import.meta.url), 'utf8'));
+
+test('Japanese New Year bracketed headings reach discovery and the existing parser with all five rewards',async()=>{
+  const post=await fetchOfficialPost(async url=>new URL(url).hostname==='publish.twitter.com'
+    ? Response.json({author_url:'https://x.com/Heartopia_JP',html:'<p>'+newyear.japanese.text.replaceAll('\n','<br>')+'</p>'})
+    : new Response('Loading'), 'Heartopia_JP','2138651552168419675');
+  assert.ok(post);assert.equal(post.incomplete,false);assert.equal(post.sourceUrl,newyear.japanese.sourceUrl);
+  const parsed=parseInvitation(post.text);
+  assert.equal(parsed.ok,true);assert.equal(parsed.code,newyear.code);
+  assert.equal(parsed.reward,newyear.reward);assert.equal(parsed.expiresAt,newyear.expiresAt);
+  assert.equal(normalizeOfficialGiftText(post.text),post.text);
+  for(const raw of [newyear.japanese.text.replace('ny2027happy','ny2027happy or OTHER27'),
+    newyear.japanese.text.replace('修理箱 ×3','修理箱 ×?'),
+    newyear.japanese.text.replace('【有効期限】','【配信時間】'),
+    newyear.japanese.text.replace('2027年1月31日 11:00（UTC+9）まで','明日'),
+    newyear.japanese.text+'\nGift Code: OTHER27']){
+    const invalid=parseInvitation(normalizeOfficialGiftText(raw));
+    assert.ok(!invalid.ok||!invalid.expiresAt,'ambiguous or incomplete Japanese posts cannot auto-register');
+  }
+});
+
+test('listing reconciliation accepts a complete official Redeem by post with the exact candidate code',async()=>{
+  const r=await reconcileGiftListings({fetchImpl:async url=>{
+    const u=new URL(url);
+    if(u.hostname==='heartopiaguide.com')return new Response('<code>ny2027happy</code><a href="'+newyear.english.sourceUrl+'">official</a>Expired Codes (0)');
+    if(u.hostname==='publish.twitter.com')return Response.json({author_url:'https://x.com/MyHeartopia',html:'<p>'+newyear.english.text.replaceAll('\n','<br>')+'</p>'});
+    return new Response('');
+  }});
+  assert.equal(r.posts.length,1);assert.equal(r.reviews.length,0);
+  assert.equal(parseInvitation(r.posts[0].text).expiresAt,newyear.expiresAt);
+});
 const winterPrefix = '❄️ 冬のサプライズプレゼント！ ❄️\n\n寒い日が続いていますね。\n開拓者の皆様、暖かくしてお過ごしくださいね～！🧣\nそんな冬の日々に、少しでも温もりをお届けできるよう、皆様にサプライズプレゼントをご用意しました！🏡💛\n\n🎁 ギフトコード：HAPPYHOUR\n\n✨ 【ギフト内容】\n💎 月の水晶 ×50\n🪙…';
 test('matching public copies extend the official prefix and reach the existing gift parser', async()=>{
   const args={handle:'Heartopia_JP',statusId:'2134212145986297919',oembedText:winterPrefix};

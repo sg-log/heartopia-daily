@@ -33,6 +33,24 @@ const context = {
 vm.createContext(context);
 vm.runInContext(source, context);
 
+const newyear = JSON.parse(fs.readFileSync(new URL('./gift-newyear-fixture.json', import.meta.url), 'utf8'));
+test('official New Year Redeem by deadline accepts at and Unicode minus with explicit UTC offset',()=>{
+  const parsed=context.parseDiscordGiftAnnouncement_(newyear.english.text,{rewardNameMap:{}});
+  assert.equal(parsed.ok,true);assert.equal(parsed.code,newyear.code);
+  assert.equal(parsed.expiresAt,newyear.expiresAt);
+  assert.equal(parsed.rawReward.split('\n').length,5);
+  assert.equal(parsed.rawReward,'Wishing Star×50\nMermaid Fish Attractor×3\nFertilizer×3\nBird Feed×3\nRepair Kit×3');
+  assert.equal(context.parseDiscordGiftAnnouncement_(newyear.english.text.replace('UTC−5','UTC-5')).expiresAt,newyear.expiresAt);
+  for(const invalid of ['January 30, 2027 at 9:00 PM','February 30, 2027 at 9:00 PM (UTC−5)',
+    'January 30, 2027 at 0:00 PM (UTC−5)','January 30, 2027 at 9:60 PM (UTC−5)',
+    'January 30, 2027 at 9:00 PM (UTC−15)','tomorrow']){
+    const body=newyear.english.text.replace('January 30, 2027 at 9:00 PM (UTC−5)',invalid);
+    assert.equal(context.parseDiscordGiftAnnouncement_(body).ok,false,invalid);
+  }
+  assert.equal(context.parseDiscordGiftAnnouncement_(newyear.english.text.replace('Bird Feed ×3','Bird Feed ×?')).ok,false);
+  assert.equal(context.parseDiscordGiftAnnouncement_(newyear.english.text+'\nGift Code: another27').ok,false);
+});
+
 test('official weekly gifts with double code fences and the :s epoch label parse without guessing',()=>{
   const text='Freebies are ready:\n💫 Wishing star ×3\n🧰 Repair Kit ×3\n🌱 Growth Booster ×10\n🎁 Gift Code: ``q2r6k9n4a8m5``\nRedemption Deadline: <t:1801843140:s>';
   const parsed=context.parseDiscordGiftAnnouncement_(text);
