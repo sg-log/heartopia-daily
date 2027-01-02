@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import {normalizeOfficialGiftText} from './gift-x-backup.mjs';
 import { createHash } from "node:crypto";
 
 test('public API and gift cards never expose private Discord source links', () => {
@@ -865,6 +866,21 @@ test('URL retry state persists attempts and notification acknowledgement without
 function currentOfficialPostId() {
   return ((BigInt(Date.now() - 3600000) - 1288834974657n) << 22n).toString();
 }
+
+test('New Year official posts resolve the pending code, retain Japanese rewards and source, and notify only once',()=>{
+  const h=makeHarness(),fixture=JSON.parse(fs.readFileSync(new URL('./gift-newyear-fixture.json',import.meta.url),'utf8'));
+  h.context.processOfficialXGiftBatch_({reconcile:true,reviewCandidates:[{code:fixture.code,sourceUrl:fixture.english.sourceUrl,
+    reason:'公式投稿の報酬・交換期限を完全に確認できません。',excerpt:fixture.english.text}]});
+  const posts=[fixture.english,fixture.japanese].map(p=>({sourceUrl:p.sourceUrl,statusId:p.sourceUrl.split('/').at(-1),text:normalizeOfficialGiftText(p.text)}));
+  const first=h.context.processOfficialXGiftBatch_({reconcile:true,posts});
+  assert.equal(first.counts.created,1);assert.equal(first.counts.review,0);assert.equal(first.counts.conflict,0);
+  assert.equal(h.rows.length,2);assert.equal(h.rows[1][1],fixture.code);assert.equal(h.rows[1][2],fixture.reward);
+  assert.equal(h.rows[1][3],fixture.expiresAt);assert.equal(h.rows[1][4],fixture.japanese.sourceUrl);
+  assert.equal(h.context.listGiftReviewsForAdmin_().filter(r=>r.status==='pending').length,0);
+  assert.deepEqual(h.events.notifications,[fixture.code]);
+  h.context.processOfficialXGiftBatch_({reconcile:true,posts});
+  assert.equal(h.rows.length,2);assert.deepEqual(h.events.notifications,[fixture.code]);
+});
 
 test('recent verified official posts with unsupported rewards remain reviewable without external lists', () => {
   const h = makeHarness(), statusId = currentOfficialPostId();

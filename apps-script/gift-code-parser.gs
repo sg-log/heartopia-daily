@@ -11,6 +11,7 @@ function normalizeGiftAnnouncementText_(text) {
     .replace(/(?:報酬内容|報酬)\s*[:：]/g, "Rewards:")
     .replace(/(?:交換期限|受取期限|有効期限)\s*[:：]/g, "Redemption Deadline:")
     .replace(/Rewards?\s+includes?\s*:/ig, "Rewards:")
+    .replace(/(^|\n)([^\S\n]*(?:⏰[^\S\n]*)?)Redeem[^\S\n]+by[^\S\n]+/ig, "$1$2Redemption Deadline: ")
     .replace(/Valid\s*Until\s*:/ig, "Redemption Deadline:");
 }
 
@@ -118,6 +119,9 @@ function parseDiscordGiftAnnouncement_(text, options) {
 
   const deadlineLine = lineValueAfterLabel_(source, /Redemption\s*Deadline/i);
   const expiresAt = deadlineLine ? parseDiscordGiftDeadline_(deadlineLine) : "";
+  if (/(?:^|\n)\s*(?:⏰\s*)?Redeem[^\S\n]+by\b/i.test(String(text || "").normalize("NFKC")) && !expiresAt) {
+    return { ok: false, error: "Redeem byの交換期限を確認できません" };
+  }
   if (/(?:^|\n)[^\n]*Valid\s*Until\s*:/i.test(String(text || "").normalize("NFKC")) && !expiresAt) {
     return { ok: false, error: "Valid Untilの交換期限を確定できません" };
   }
@@ -181,7 +185,7 @@ function parseDiscordGiftRewards_(line, rewardNameMap) {
 }
 
 function parseDiscordGiftDeadline_(value) {
-  const text = String(value || "").normalize("NFKC").trim();
+  const text = String(value || "").normalize("NFKC").replace(/\u2212/g, "-").trim();
   if (!text) return "";
 
   // The official weekly announcement also uses :s; the epoch remains explicit.
@@ -192,7 +196,7 @@ function parseDiscordGiftDeadline_(value) {
     return Utilities.formatDate(new Date(seconds * 1000), DISCORD_GIFT_TIME_ZONE, "yyyy-MM-dd'T'HH:mm");
   }
 
-  const english = text.match(/^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s*(20\d{2}),?\s+(\d{1,2}):(\d{2})\s*(AM|PM)\s*\(UTC\s*([+-])\s*(\d{1,2})(?::(\d{2}))?\)\s*$/i);
+  const english = text.match(/^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s*(20\d{2}),?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(AM|PM)\s*\(UTC\s*([+-])\s*(\d{1,2})(?::(\d{2}))?\)\s*$/i);
   if (english) {
     const months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
     const hour = Number(english[4]);

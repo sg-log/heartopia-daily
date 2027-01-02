@@ -85,8 +85,12 @@ function looksLikeGiftText(text) {
 // Preserve all surrounding text so the existing parser still detects conflicts.
 export function normalizeOfficialGiftText(text) {
   const source = String(text || "");
+  // The New Year post puts only the code on the line after this exact heading.
+  // Keep the rest of the body so malformed rewards, deadlines and conflicts
+  // still pass through the existing complete-body validation.
+  const bracketed = source.replace(/^[^\S\n]*(?:🎁[^\S\n]*)?【\s*ギフト\s*コード\s*】[^\S\n]*\r?\n[^\S\n]*([A-Za-z0-9][A-Za-z0-9_-]{5,99})[^\S\n]*(?=\r?$)/gm, 'Gift Code: $1');
   const block = /^[^\S\n]*(?:🎁\s*)?【\s*(?:招待状のプレゼント\s*[（(]\s*ギフト\s*コード\s*[）)]|ギフト\s*コード)\s*】[^\S\n]*\r?\n\s*([A-Za-z0-9][A-Za-z0-9_-]{5,99})[^\S\n]*\r?\n([\s\S]*?)^[^\S\n]*(?:⏰\s*)?【\s*ギフト\s*コード\s*有効期限\s*】[^\S\n]*\r?\n([^\n]+)/gm;
-  const invitation = source.replace(block, (original, code, rewards, deadline) => {
+  const invitation = bracketed.replace(block, (original, code, rewards, deadline) => {
     const lines = rewards.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!lines.length || lines.length > 25 || lines.some(line => !/^.+?\s*[×xX*]\s*\d+\s*$/.test(line))) return original;
     // Keep malformed deadlines out of automatic registration; the existing
@@ -390,7 +394,7 @@ export async function reconcileGiftListings({ fetchImpl = globalThis.fetch, know
       const code = giftCodeInPost(post?.text);
       if (!post || code !== item.code) continue;
       if (!verifiedSource) { verifiedSource = post.sourceUrl; excerpt = post.text.slice(0, 1000); }
-      if (!post.incomplete && /(?:Redemption\s*Deadline|交換期限|受取期限|有効期限)\s*[:：]/i.test(post.text)) {
+      if (!post.incomplete && /(?:Redemption\s*Deadline|交換期限|受取期限|有効期限)\s*[:：]|(?:^|\n)\s*(?:⏰\s*)?Redeem[^\S\n]+by[^\S\n]+\S/im.test(post.text)) {
         posts.push(post); confirmed = true; break;
       }
     }
